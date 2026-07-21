@@ -30,18 +30,6 @@ Future<Float32List> strokesToInput(List<List<Offset>> strokes) async {
   return _bitmapToFloat(bitmap);
 }
 
-/// Synthetic centered circle used to smoke-test the model.
-Float32List generateTestCircleInput() {
-  final bitmap = Uint8List(_size * _size);
-  _drawCircle(bitmap, 14, 14, 10, strokeValue: 255);
-  return _bitmapToFloat(bitmap);
-}
-
-/// Flips every float pixel (`v` → `1-v`). Useful to check black/white polarity bugs.
-Float32List invertInput(Float32List pixels) {
-  return Float32List.fromList(pixels.map((value) => 1.0 - value).toList());
-}
-
 /// Fits strokes into 28×28: scale by the larger bbox side, then center with margin.
 List<List<Offset>> _normalizeStrokesTo28(List<List<Offset>> strokes) {
   final allPoints = strokes.expand((stroke) => stroke);
@@ -137,37 +125,6 @@ void _drawLine(
   }
 }
 
-/// Midpoint circle algorithm: outlines a circle by symmetry of octants.
-void _drawCircle(
-  Uint8List pixels,
-  int cx,
-  int cy,
-  int radius, {
-  int strokeValue = 255,
-}) {
-  var x = radius;
-  var y = 0;
-  var err = 0;
-
-  while (x >= y) {
-    _setPixel(pixels, cx + x, cy + y, strokeValue);
-    _setPixel(pixels, cx + y, cy + x, strokeValue);
-    _setPixel(pixels, cx - y, cy + x, strokeValue);
-    _setPixel(pixels, cx - x, cy + y, strokeValue);
-    _setPixel(pixels, cx - x, cy - y, strokeValue);
-    _setPixel(pixels, cx - y, cy - x, strokeValue);
-    _setPixel(pixels, cx + y, cy - x, strokeValue);
-    _setPixel(pixels, cx + x, cy - y, strokeValue);
-
-    y += 1;
-    err += 1 + 2 * y;
-    if (2 * (err - x) + 1 > 0) {
-      x -= 1;
-      err += 1 - 2 * x;
-    }
-  }
-}
-
 /// Row-major index: `y * width + x`. Ignores points outside the 28×28 grid.
 void _setPixel(Uint8List pixels, int x, int y, int value) {
   if (x < 0 || x >= _size || y < 0 || y >= _size) return;
@@ -212,13 +169,4 @@ List<Offset> _resampleStroke(List<Offset> stroke, double spacing) {
   }
 
   return result;
-}
-
-/// 28×28 bool grid for UI previews (`true` = stroke / black pixel).
-List<List<bool>> floatInputToPreview(Float32List pixels) {
-  return List.generate(_size, (y) {
-    return List.generate(_size, (x) {
-      return pixels[y * _size + x] > 0.5;
-    });
-  });
 }
