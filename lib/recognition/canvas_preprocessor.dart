@@ -3,35 +3,31 @@ import 'dart:typed_data';
 import 'dart:ui';
 
 /// Model input side length in pixels (Quick Draw bitmap is always 28×28).
-const _size = 28;
+const _inputSize = 28;
 
-/// Empty border (in pixels) kept around the drawing inside the 28×28 grid.
+/// Empty border kept around the drawing inside the 28×28 grid.
 const _margin = 2.0;
+
+/// Black stroke value written into the float buffer (`0.0` = white background).
+const _strokeValue = 1.0;
 
 /// Turns finger strokes into the flat `28*28` float buffer the TFLite model expects.
 ///
 /// Pipeline:
-/// 1. **bbox** (bounding box) — find the min/max of all points
-/// 2. Scale + center that box into 28×28 with a [_margin] border
-/// 3. Resample points ~1px apart so lines are continuous
-/// 4. Rasterize with Bresenham (integer line algorithm → 1px black strokes)
-/// 5. Convert uint8 bitmap → float (`0.0` = white, `1.0` = black)
-Future<Float32List> strokesToInput(List<List<Offset>> strokes) async {
-  if (strokes.every((stroke) => stroke.isEmpty)) {
-    throw ArgumentError('No strokes to preprocess');
+/// 1. Scale + center strokes into 28×28 with a [_margin] border
+/// 2. Rasterize with Bresenham (integer line algorithm → 1px black strokes)
+Float32List strokesToInput(List<List<Offset>> strokes) {
+  final drawable = strokes.where((stroke) => stroke.length >= 2).toList();
+  if (drawable.isEmpty) {
+    throw ArgumentError('No drawable strokes to preprocess');
   }
 
-  final normalized = _normalizeStrokesTo28(strokes);
-  final resampled = normalized
-      .map((stroke) => _resampleStroke(stroke, 1.0))
-      .where((stroke) => stroke.length >= 2)
-      .toList();
-  final bitmap = _rasterizeStrokes(resampled);
-  return _bitmapToFloat(bitmap);
+  final fitted = _fitStrokesToGrid(drawable);
+  return _rasterizeStrokes(fitted);
 }
 
-/// Fits strokes into 28×28: scale by the larger bbox side, then center with margin.
-List<List<Offset>> _normalizeStrokesTo28(List<List<Offset>> strokes) {
+/// Fits strokes into 28×28: scale by the larger bounds side, then center with margin.
+List<List<Offset>> _fitStrokesToGrid(List<List<Offset>> strokes) {
   final allPoints = strokes.expand((stroke) => stroke);
   var minX = allPoints.first.dx;
   var maxX = minX;
@@ -45,16 +41,15 @@ List<List<Offset>> _normalizeStrokesTo28(List<List<Offset>> strokes) {
     maxY = math.max(maxY, point.dy);
   }
 
-  // bbox = bounding box of the drawing in canvas coordinates.
-  final bboxWidth = maxX - minX;
-  final bboxHeight = maxY - minY;
-  final maxDim = math.max(bboxWidth, bboxHeight);
+  final boundsWidth = maxX - minX;
+  final boundsHeight = maxY - minY;
+  final maxDim = math.max(boundsWidth, boundsHeight);
   final safeDim = maxDim < 1 ? 1.0 : maxDim;
 
-  final drawSize = _size - 2 * _margin;
+  final drawSize = _inputSize - 2 * _margin;
   final scale = drawSize / safeDim;
-  final scaledWidth = bboxWidth * scale;
-  final scaledHeight = bboxHeight * scale;
+  final scaledWidth = boundsWidth * scale;
+  final scaledHeight = boundsHeight * scale;
   final offsetX = _margin + (drawSize - scaledWidth) / 2;
   final offsetY = _margin + (drawSize - scaledHeight) / 2;
 
@@ -69,13 +64,12 @@ List<List<Offset>> _normalizeStrokesTo28(List<List<Offset>> strokes) {
             )
             .toList(),
       )
-      .where((stroke) => stroke.length >= 2)
       .toList();
 }
 
-/// Paints strokes into a uint8 (unsigned 8-bit) grid: `0` white, `255` black.
-Uint8List _rasterizeStrokes(List<List<Offset>> strokes) {
-  final pixels = Uint8List(_size * _size);
+/// Paints strokes into a float grid: `0.0` white, `1.0` black.
+Float32List _rasterizeStrokes(List<List<Offset>> strokes) {
+  final pixels = Float32List(_inputSize * _inputSize);
 
   for (final stroke in strokes) {
     for (var i = 1; i < stroke.length; i++) {
@@ -85,7 +79,6 @@ Uint8List _rasterizeStrokes(List<List<Offset>> strokes) {
         stroke[i - 1].dy.round(),
         stroke[i].dx.round(),
         stroke[i].dy.round(),
-        strokeValue: 255,
       );
     }
   }
@@ -94,14 +87,7 @@ Uint8List _rasterizeStrokes(List<List<Offset>> strokes) {
 }
 
 /// Bresenham line algorithm: walks integer pixels from (x0,y0) to (x1,y1).
-void _drawLine(
-  Uint8List pixels,
-  int x0,
-  int y0,
-  int x1,
-  int y1, {
-  int strokeValue = 255,
-}) {
+void _drawLine(Float32List pixels, int x0, int y0, int x1, int y1) {
   var x = x0;
   var y = y0;
   final dx = (x1 - x0).abs();
@@ -111,7 +97,7 @@ void _drawLine(
   var err = dx - dy;
 
   while (true) {
-    _setPixel(pixels, x, y, strokeValue);
+    _setPixel(pixels, x, y);
     if (x == x1 && y == y1) break;
     final e2 = 2 * err;
     if (e2 > -dy) {
@@ -126,47 +112,7 @@ void _drawLine(
 }
 
 /// Row-major index: `y * width + x`. Ignores points outside the 28×28 grid.
-void _setPixel(Uint8List pixels, int x, int y, int value) {
-  if (x < 0 || x >= _size || y < 0 || y >= _size) return;
-  pixels[y * _size + x] = value;
-}
-
-/// uint8 `0..255` → float `0.0..1.0` (white→black), matching Quick Draw training.
-Float32List _bitmapToFloat(Uint8List bitmap) {
-  final pixels = Float32List(_size * _size);
-  for (var i = 0; i < bitmap.length; i++) {
-    pixels[i] = bitmap[i] / 255.0;
-  }
-  return pixels;
-}
-
-/// Inserts points along each segment so consecutive samples are ~[spacing] px apart.
-List<Offset> _resampleStroke(List<Offset> stroke, double spacing) {
-  if (stroke.length < 2) return stroke;
-
-  final result = <Offset>[stroke.first];
-  var carry = 0.0;
-
-  for (var i = 1; i < stroke.length; i++) {
-    final start = stroke[i - 1];
-    final end = stroke[i];
-    final delta = end - start;
-    final segmentLength = delta.distance;
-    if (segmentLength == 0) continue;
-
-    var distance = spacing - carry;
-    while (distance <= segmentLength) {
-      final t = distance / segmentLength;
-      result.add(start + delta * t);
-      distance += spacing;
-    }
-    carry = segmentLength - (distance - spacing);
-  }
-
-  final last = stroke.last;
-  if (result.last != last) {
-    result.add(last);
-  }
-
-  return result;
+void _setPixel(Float32List pixels, int x, int y) {
+  if (x < 0 || x >= _inputSize || y < 0 || y >= _inputSize) return;
+  pixels[y * _inputSize + x] = _strokeValue;
 }
