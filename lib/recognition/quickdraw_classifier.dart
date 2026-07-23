@@ -26,25 +26,31 @@ class QuickDrawClassifier {
 
   /// Loads `labels.txt` + `quickdraw_model.tflite` and checks class count match.
   Future<void> load() async {
+    dispose();
+
     final labelsData = await rootBundle.loadString(
       'assets/recognition_model/labels.txt',
     );
-    _labels = labelsData.trim().split('\n');
-    if (_labels.isEmpty) {
+    final labels = labelsData.trim().split('\n');
+    if (labels.isEmpty) {
       throw StateError('labels.txt is empty');
     }
 
-    _interpreter = await Interpreter.fromAsset(
+    final interpreter = await Interpreter.fromAsset(
       'assets/recognition_model/quickdraw_model.tflite',
     );
 
-    final outputShape = _interpreter!.getOutputTensor(0).shape;
+    final outputShape = interpreter.getOutputTensor(0).shape;
     final modelClasses = outputShape.last;
-    if (modelClasses != _numClasses) {
+    if (modelClasses != labels.length) {
+      interpreter.close();
       throw StateError(
-        'Model outputs $modelClasses classes but labels.txt has $_numClasses entries',
+        'Model outputs $modelClasses classes but labels.txt has ${labels.length} entries',
       );
     }
+
+    _labels = labels;
+    _interpreter = interpreter;
   }
 
   /// Infers on a flat `28*28` float buffer; returns the top-[topK] labels.
@@ -79,5 +85,6 @@ class QuickDrawClassifier {
   void dispose() {
     _interpreter?.close();
     _interpreter = null;
+    _labels = [];
   }
 }
