@@ -11,13 +11,16 @@ class StrokeSnapshot {
   final List<List<Offset>> strokes; 
   final List<Offset> currentStroke;
 
-  bool get hasStrokes => strokes.isNotEmpty || currentStroke.isNotEmpty;
+  static bool _isDrawable(List<Offset> stroke) => stroke.length >= 2;
+
+  bool get hasStrokes =>
+      strokes.any(_isDrawable) || _isDrawable(currentStroke);
 
   /// Strokes ready for recognition (includes the live stroke if any).
   List<List<Offset>> get allStrokes => [
         ...strokes,
         if (currentStroke.isNotEmpty) currentStroke,
-      ];
+      ].where(_isDrawable).toList();
 
   StrokeSnapshot copyWith({
     List<List<Offset>>? strokes,
@@ -52,7 +55,10 @@ class StrokeStore extends ValueNotifier<StrokeSnapshot> {
   }
 
   void endStroke() {
-    if (value.currentStroke.isEmpty) return;
+    if (value.currentStroke.length < 2) {
+      value = value.copyWith(currentStroke: []);
+      return;
+    }
     value = StrokeSnapshot(
       strokes: [...value.strokes, value.currentStroke],
     );
