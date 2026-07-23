@@ -18,16 +18,19 @@ class DrawingCanvas extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    void finishStroke() {
+      store.endStroke();
+      onStrokeEnd?.call();
+    }
+
     return GestureDetector(
       onPanStart: (details) {
         store.startStroke(details.localPosition);
         onStrokeStart?.call();
       },
       onPanUpdate: (details) => store.extendStroke(details.localPosition),
-      onPanEnd: (_) {
-        store.endStroke();
-        onStrokeEnd?.call();
-      },
+      onPanEnd: (_) => finishStroke(),
+      onPanCancel: finishStroke,
       child: Container(
         width: size,
         height: size,
