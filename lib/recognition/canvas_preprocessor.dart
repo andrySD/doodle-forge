@@ -2,19 +2,19 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
-/// Model input side length in pixels (Quick Draw bitmap is always 28×28).
-const _inputSize = 28;
+/// Model input side length in pixels (Quick Draw bitmap is always 64×64).
+const _inputSize = 64;
 
-/// Empty border kept around the drawing inside the 28×28 grid.
-const _margin = 2.0;
+/// Empty border kept around the drawing inside the 64×64 grid.
+const _margin = 4.0;
 
 /// Black stroke value written into the float buffer (`0.0` = white background).
 const _strokeValue = 1.0;
 
-/// Turns finger strokes into the flat `28*28` float buffer the TFLite model expects.
+/// Turns finger strokes into the flat `64*64` float buffer the TFLite model expects.
 ///
 /// Pipeline:
-/// 1. Scale + center strokes into 28×28 with a [_margin] border
+/// 1. Scale + center strokes into 64×64 with a [_margin] border
 /// 2. Rasterize with Bresenham (integer line algorithm → 1px black strokes)
 Float32List strokesToInput(List<List<Offset>> strokes) {
   final drawable = strokes.where((stroke) => stroke.length >= 2).toList();
@@ -26,7 +26,7 @@ Float32List strokesToInput(List<List<Offset>> strokes) {
   return _rasterizeStrokes(fitted);
 }
 
-/// Fits strokes into 28×28: scale by the larger bounds side, then center with margin.
+/// Fits strokes into 64×64: scale by the larger bounds side, then center with margin.
 List<List<Offset>> _fitStrokesToGrid(List<List<Offset>> strokes) {
   final allPoints = strokes.expand((stroke) => stroke);
   var minX = allPoints.first.dx;
@@ -111,7 +111,7 @@ void _drawLine(Float32List pixels, int x0, int y0, int x1, int y1) {
   }
 }
 
-/// Row-major index: `y * width + x`. Ignores points outside the 28×28 grid.
+/// Row-major index: `y * width + x`. Ignores points outside the 64×64 grid.
 void _setPixel(Float32List pixels, int x, int y) {
   if (x < 0 || x >= _inputSize || y < 0 || y >= _inputSize) return;
   pixels[y * _inputSize + x] = _strokeValue;

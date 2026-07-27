@@ -1,5 +1,4 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:tflite_flutter/tflite_flutter.dart';
 
@@ -13,7 +12,7 @@ class Prediction {
   final double confidence;
 }
 
-/// Runs the Quick Draw TFLite model: 28×28 grayscale → class probabilities.
+/// Runs the Quick Draw TFLite model: 64×64 grayscale → class probabilities.
 ///
 /// Input float layout: white=`0.0`, black=`1.0` (same as Quick Draw `.npy`).
 class QuickDrawClassifier {
@@ -40,6 +39,12 @@ class QuickDrawClassifier {
       'assets/recognition_model/quickdraw_model.tflite',
     );
 
+    final inputShape = interpreter.getInputTensor(0).shape;
+    if (!listEquals(inputShape, [1, 64, 64, 1])) {
+      interpreter.close();
+      throw StateError('Unexpected input shape: $inputShape');
+    }
+
     final outputShape = interpreter.getOutputTensor(0).shape;
     final modelClasses = outputShape.last;
     if (modelClasses != labels.length) {
@@ -53,15 +58,15 @@ class QuickDrawClassifier {
     _interpreter = interpreter;
   }
 
-  /// Infers on a flat `28*28` float buffer; returns the top-[topK] labels.
+  /// Infers on a flat `64*64` float buffer; returns the top-[topK] labels.
   List<Prediction> predict(Float32List pixels, {int topK = 3}) {
     final interpreter = _interpreter;
     if (interpreter == null) {
       throw StateError('Classifier not loaded');
     }
 
-    // NHWC batch: [1, 28, 28, 1]
-    final input = pixels.reshape([1, 28, 28, 1]);
+    // NHWC batch: [1, 64, 64, 1]
+    final input = pixels.reshape([1, 64, 64, 1]);
     final output = List.filled(_numClasses, 0.0).reshape([1, _numClasses]);
 
     interpreter.run(input, output);
