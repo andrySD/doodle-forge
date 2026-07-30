@@ -10,16 +10,29 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flame: ^1.30.1
+  flame_bloc: ^1.12.14
   flutter_bloc: ^9.1.1
   tflite_flutter: ^0.12.1
 
 dev_dependencies:
+  build_runner: ^2.5.4
+  flutter_gen: ^5.15.0
+  flutter_gen_runner: ^5.15.0
+  flutter_lints: ^6.0.0
   flutter_test:
     sdk: flutter
-  flutter_lints: ^6.0.0
+
+flutter_gen:
+  output: lib/gen/
+  line_length: 80
+  assets:
+    exclude:
+      - assets/recognition_model/**
 
 flutter:
   uses-material-design: true
   assets:
+    - assets/sprites/
     - assets/recognition_model/quickdraw_model.tflite
     - assets/recognition_model/labels.txt
