@@ -11,108 +11,108 @@
 
 import 'package:flutter/widgets.dart';
 
-class $AssetsKenneyGen {
-  const $AssetsKenneyGen();
+class $AssetsSpritesGen {
+  const $AssetsSpritesGen();
 
-  /// File path: assets/kenney/detail-crystal.png
+  /// File path: assets/sprites/detail-crystal.png
   AssetGenImage get detailCrystal =>
-      const AssetGenImage('assets/kenney/detail-crystal.png');
+      const AssetGenImage('assets/sprites/detail-crystal.png');
 
-  /// File path: assets/kenney/enemy-ufo-a-weapon.png
+  /// File path: assets/sprites/enemy-ufo-a-weapon.png
   AssetGenImage get enemyUfoAWeapon =>
-      const AssetGenImage('assets/kenney/enemy-ufo-a-weapon.png');
+      const AssetGenImage('assets/sprites/enemy-ufo-a-weapon.png');
 
-  /// File path: assets/kenney/enemy-ufo-a.png
+  /// File path: assets/sprites/enemy-ufo-a.png
   AssetGenImage get enemyUfoA =>
-      const AssetGenImage('assets/kenney/enemy-ufo-a.png');
+      const AssetGenImage('assets/sprites/enemy-ufo-a.png');
 
-  /// File path: assets/kenney/enemy-ufo-b.png
+  /// File path: assets/sprites/enemy-ufo-b.png
   AssetGenImage get enemyUfoB =>
-      const AssetGenImage('assets/kenney/enemy-ufo-b.png');
+      const AssetGenImage('assets/sprites/enemy-ufo-b.png');
 
-  /// File path: assets/kenney/enemy-ufo-beam-burst.png
+  /// File path: assets/sprites/enemy-ufo-beam-burst.png
   AssetGenImage get enemyUfoBeamBurst =>
-      const AssetGenImage('assets/kenney/enemy-ufo-beam-burst.png');
+      const AssetGenImage('assets/sprites/enemy-ufo-beam-burst.png');
 
-  /// File path: assets/kenney/enemy-ufo-beam.png
+  /// File path: assets/sprites/enemy-ufo-beam.png
   AssetGenImage get enemyUfoBeam =>
-      const AssetGenImage('assets/kenney/enemy-ufo-beam.png');
+      const AssetGenImage('assets/sprites/enemy-ufo-beam.png');
 
-  /// File path: assets/kenney/enemy-ufo-c.png
+  /// File path: assets/sprites/enemy-ufo-c.png
   AssetGenImage get enemyUfoC =>
-      const AssetGenImage('assets/kenney/enemy-ufo-c.png');
+      const AssetGenImage('assets/sprites/enemy-ufo-c.png');
 
-  /// File path: assets/kenney/enemy-ufo-d.png
+  /// File path: assets/sprites/enemy-ufo-d.png
   AssetGenImage get enemyUfoD =>
-      const AssetGenImage('assets/kenney/enemy-ufo-d.png');
+      const AssetGenImage('assets/sprites/enemy-ufo-d.png');
 
-  /// File path: assets/kenney/selection-a.png
+  /// File path: assets/sprites/selection-a.png
   AssetGenImage get selectionA =>
-      const AssetGenImage('assets/kenney/selection-a.png');
+      const AssetGenImage('assets/sprites/selection-a.png');
 
-  /// File path: assets/kenney/selection-b.png
+  /// File path: assets/sprites/selection-b.png
   AssetGenImage get selectionB =>
-      const AssetGenImage('assets/kenney/selection-b.png');
+      const AssetGenImage('assets/sprites/selection-b.png');
 
-  /// File path: assets/kenney/snow-tile.png
+  /// File path: assets/sprites/snow-tile.png
   AssetGenImage get snowTile =>
-      const AssetGenImage('assets/kenney/snow-tile.png');
+      const AssetGenImage('assets/sprites/snow-tile.png');
 
-  /// File path: assets/kenney/spawn-square.png
+  /// File path: assets/sprites/spawn-square.png
   AssetGenImage get spawnSquare =>
-      const AssetGenImage('assets/kenney/spawn-square.png');
+      const AssetGenImage('assets/sprites/spawn-square.png');
 
-  /// File path: assets/kenney/tile-bump.png
+  /// File path: assets/sprites/tile-bump.png
   AssetGenImage get tileBump =>
-      const AssetGenImage('assets/kenney/tile-bump.png');
+      const AssetGenImage('assets/sprites/tile-bump.png');
 
-  /// File path: assets/kenney/tile-crystal.png
+  /// File path: assets/sprites/tile-crystal.png
   AssetGenImage get tileCrystal =>
-      const AssetGenImage('assets/kenney/tile-crystal.png');
+      const AssetGenImage('assets/sprites/tile-crystal.png');
 
-  /// File path: assets/kenney/tile-river-bridge.png
+  /// File path: assets/sprites/tile-river-bridge.png
   AssetGenImage get tileRiverBridge =>
-      const AssetGenImage('assets/kenney/tile-river-bridge.png');
+      const AssetGenImage('assets/sprites/tile-river-bridge.png');
 
-  /// File path: assets/kenney/tile-split.png
+  /// File path: assets/sprites/tile-split.png
   AssetGenImage get tileSplit =>
-      const AssetGenImage('assets/kenney/tile-split.png');
+      const AssetGenImage('assets/sprites/tile-split.png');
 
-  /// File path: assets/kenney/tile-straight.png
+  /// File path: assets/sprites/tile-straight.png
   AssetGenImage get tileStraight =>
-      const AssetGenImage('assets/kenney/tile-straight.png');
+      const AssetGenImage('assets/sprites/tile-straight.png');
 
-  /// File path: assets/kenney/tower-round-crystals.png
+  /// File path: assets/sprites/tower-round-crystals.png
   AssetGenImage get towerRoundCrystals =>
-      const AssetGenImage('assets/kenney/tower-round-crystals.png');
+      const AssetGenImage('assets/sprites/tower-round-crystals.png');
 
-  /// File path: assets/kenney/tower-square-top-a.png
+  /// File path: assets/sprites/tower-square-top-a.png
   AssetGenImage get towerSquareTopA =>
-      const AssetGenImage('assets/kenney/tower-square-top-a.png');
+      const AssetGenImage('assets/sprites/tower-square-top-a.png');
 
-  /// File path: assets/kenney/weapon-ammo-arrow.png
+  /// File path: assets/sprites/weapon-ammo-arrow.png
   AssetGenImage get weaponAmmoArrow =>
-      const AssetGenImage('assets/kenney/weapon-ammo-arrow.png');
+      const AssetGenImage('assets/sprites/weapon-ammo-arrow.png');
 
-  /// File path: assets/kenney/weapon-ammo-boulder.png
+  /// File path: assets/sprites/weapon-ammo-boulder.png
   AssetGenImage get weaponAmmoBoulder =>
-      const AssetGenImage('assets/kenney/weapon-ammo-boulder.png');
+      const AssetGenImage('assets/sprites/weapon-ammo-boulder.png');
 
-  /// File path: assets/kenney/weapon-ammo-cannonball.png
+  /// File path: assets/sprites/weapon-ammo-cannonball.png
   AssetGenImage get weaponAmmoCannonball =>
-      const AssetGenImage('assets/kenney/weapon-ammo-cannonball.png');
+      const AssetGenImage('assets/sprites/weapon-ammo-cannonball.png');
 
-  /// File path: assets/kenney/weapon-ballista.png
+  /// File path: assets/sprites/weapon-ballista.png
   AssetGenImage get weaponBallista =>
-      const AssetGenImage('assets/kenney/weapon-ballista.png');
+      const AssetGenImage('assets/sprites/weapon-ballista.png');
 
-  /// File path: assets/kenney/weapon-cannon.png
+  /// File path: assets/sprites/weapon-cannon.png
   AssetGenImage get weaponCannon =>
-      const AssetGenImage('assets/kenney/weapon-cannon.png');
+      const AssetGenImage('assets/sprites/weapon-cannon.png');
 
-  /// File path: assets/kenney/wood-structure.png
+  /// File path: assets/sprites/wood-structure.png
   AssetGenImage get woodStructure =>
-      const AssetGenImage('assets/kenney/wood-structure.png');
+      const AssetGenImage('assets/sprites/wood-structure.png');
 
   /// List of all assets
   List<AssetGenImage> get values => [
@@ -145,7 +145,7 @@ class $AssetsKenneyGen {
 }
 
 abstract final class Assets {
-  static const $AssetsKenneyGen kenney = $AssetsKenneyGen();
+  static const $AssetsSpritesGen sprites = $AssetsSpritesGen();
 }
 
 class AssetGenImage {
