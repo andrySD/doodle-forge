@@ -8,19 +8,18 @@ class StrokeSnapshot {
     this.currentStroke = const [],
   });
 
-  final List<List<Offset>> strokes; 
+  final List<List<Offset>> strokes;
   final List<Offset> currentStroke;
 
   static bool _isDrawable(List<Offset> stroke) => stroke.length >= 2;
 
-  bool get hasStrokes =>
-      strokes.any(_isDrawable) || _isDrawable(currentStroke);
+  bool get hasStrokes => strokes.any(_isDrawable) || _isDrawable(currentStroke);
 
   /// Strokes ready for recognition (includes the live stroke if any).
   List<List<Offset>> get allStrokes => [
-        ...strokes,
-        if (currentStroke.isNotEmpty) currentStroke,
-      ].where(_isDrawable).toList();
+    ...strokes,
+    if (currentStroke.isNotEmpty) currentStroke,
+  ].where(_isDrawable).toList();
 
   StrokeSnapshot copyWith({
     List<List<Offset>>? strokes,
@@ -42,16 +41,11 @@ class StrokeStore extends ValueNotifier<StrokeSnapshot> {
   List<List<Offset>> get allStrokes => value.allStrokes;
 
   void startStroke(Offset position) {
-    value = StrokeSnapshot(
-      strokes: value.strokes,
-      currentStroke: [position],
-    );
+    value = StrokeSnapshot(strokes: value.strokes, currentStroke: [position]);
   }
 
   void extendStroke(Offset position) {
-    value = value.copyWith(
-      currentStroke: [...value.currentStroke, position],
-    );
+    value = value.copyWith(currentStroke: [...value.currentStroke, position]);
   }
 
   void endStroke() {
@@ -59,9 +53,7 @@ class StrokeStore extends ValueNotifier<StrokeSnapshot> {
       value = value.copyWith(currentStroke: []);
       return;
     }
-    value = StrokeSnapshot(
-      strokes: [...value.strokes, value.currentStroke],
-    );
+    value = StrokeSnapshot(strokes: [...value.strokes, value.currentStroke]);
   }
 
   void clear() {

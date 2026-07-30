@@ -78,10 +78,8 @@ class QuickDrawClassifier {
     return indexed
         .take(topK)
         .map(
-          (entry) => Prediction(
-            label: _labels[entry.key],
-            confidence: entry.value,
-          ),
+          (entry) =>
+              Prediction(label: _labels[entry.key], confidence: entry.value),
         )
         .toList();
   }

@@ -33,10 +33,7 @@ extension DoodleRoleDisplay on DoodleRole {
 }
 
 class DoodleSpriteEntry {
-  const DoodleSpriteEntry({
-    required this.role,
-    required this.asset,
-  });
+  const DoodleSpriteEntry({required this.role, required this.asset});
 
   final DoodleRole role;
   final AssetGenImage asset;

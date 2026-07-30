@@ -38,10 +38,7 @@ class DoodleSpriteSlot extends PositionComponent
   String? _shownLabel;
 
   @override
-  bool listenWhen(
-    GameSessionState previousState,
-    GameSessionState newState,
-  ) {
+  bool listenWhen(GameSessionState previousState, GameSessionState newState) {
     return previousState.prediction?.label != newState.prediction?.label ||
         previousState.phase != newState.phase;
   }
