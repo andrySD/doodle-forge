@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:doodle_forge/recognition/canvas_preprocessor.dart';
 import 'package:flutter_test/flutter_test.dart';
 

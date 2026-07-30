@@ -37,9 +37,7 @@ class _DoodlePocViewState extends State<_DoodlePocView> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _game ??= DoodleForgeGame(
-      sessionCubit: context.read<GameSessionCubit>(),
-    );
+    _game ??= DoodleForgeGame(sessionCubit: context.read<GameSessionCubit>());
   }
 
   @override
@@ -121,9 +119,9 @@ class _DoodlePocViewState extends State<_DoodlePocView> {
                                     entry.role.displayName,
                                     style: TextStyle(
                                       fontSize: 14,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
                                     ),
                                   ),
                                 ],
