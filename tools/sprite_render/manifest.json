@@ -1,0 +1,30 @@
+{
+  "size": 256,
+  "models": [
+    "detail-crystal",
+    "enemy-ufo-a",
+    "enemy-ufo-a-weapon",
+    "enemy-ufo-b",
+    "enemy-ufo-beam",
+    "enemy-ufo-beam-burst",
+    "enemy-ufo-c",
+    "enemy-ufo-d",
+    "selection-a",
+    "selection-b",
+    "snow-tile",
+    "spawn-square",
+    "tile-bump",
+    "tile-crystal",
+    "tile-river-bridge",
+    "tile-split",
+    "tile-straight",
+    "tower-round-crystals",
+    "tower-square-top-a",
+    "weapon-ammo-arrow",
+    "weapon-ammo-boulder",
+    "weapon-ammo-cannonball",
+    "weapon-ballista",
+    "weapon-cannon",
+    "wood-structure"
+  ]
+}
