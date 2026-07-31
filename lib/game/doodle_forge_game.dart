@@ -32,7 +32,7 @@ class DoodleSpriteSlot extends PositionComponent
     with
         HasGameReference<DoodleForgeGame>,
         FlameBlocListenable<GameSessionCubit, GameSessionState> {
-  static const double spriteSize = 64;
+  static const double spriteSize = 96;
 
   SpriteComponent? _sprite;
   String? _shownLabel;
