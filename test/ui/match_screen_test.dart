@@ -7,6 +7,13 @@ import 'package:doodle_forge/ui/match_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+const _circle = Prediction(label: 'circle', confidence: 0.91);
+const _square = Prediction(label: 'square', confidence: 0.05);
+const _triangle = Prediction(label: 'triangle', confidence: 0.02);
+const _unmapped = Prediction(label: 'not_a_doodle', confidence: 0.40);
+
+const _threeGuesses = [_circle, _square, _triangle];
+
 /// Stub classifier so widget tests never load TFLite.
 class _FakeClassifier implements QuickDrawClassifier {
   @override
@@ -17,7 +24,7 @@ class _FakeClassifier implements QuickDrawClassifier {
 
   @override
   List<Prediction> predict(Float32List pixels, {int topK = 3}) {
-    return const [Prediction(label: 'circle', confidence: 0.91)];
+    return _threeGuesses.take(topK).toList(growable: false);
   }
 
   @override
@@ -66,13 +73,16 @@ void main() {
     expect(find.byKey(const Key('match_clear')), findsNothing);
     expect(find.text('Forge'), findsNothing);
     expect(find.byKey(const Key('match_hud_hint')), findsNothing);
+    expect(find.byKey(const Key('match_prediction_picker')), findsNothing);
   });
 
-  testWidgets('tablet landscape renders prediction only', (tester) async {
+  testWidgets('tablet landscape renders top-3 prediction picker', (
+    tester,
+  ) async {
     final cubit = _SeededSessionCubit(
       initial: const GameSessionState(
         phase: RoundPhase.result,
-        prediction: Prediction(label: 'circle', confidence: 0.91),
+        candidates: _threeGuesses,
       ),
     );
     addTearDown(cubit.close);
@@ -80,14 +90,78 @@ void main() {
     await pumpMatch(tester, surface: const Size(1280, 800), cubit: cubit);
 
     expect(tester.takeException(), isNull);
-    expect(find.byKey(const Key('match_hud_prediction')), findsOneWidget);
-    expect(find.textContaining('circle'), findsOneWidget);
-    expect(find.textContaining('91%'), findsOneWidget);
+    expect(find.byKey(const Key('match_prediction_picker')), findsOneWidget);
+    expect(find.byKey(const Key('match_picker_option_0')), findsOneWidget);
+    expect(find.byKey(const Key('match_picker_option_1')), findsOneWidget);
+    expect(find.byKey(const Key('match_picker_option_2')), findsOneWidget);
+    expect(find.text('Circle'), findsOneWidget);
+    expect(find.text('Square'), findsOneWidget);
+    expect(find.text('Triangle'), findsOneWidget);
+    expect(find.textContaining('%'), findsNothing);
     expect(find.text('Bomb'), findsNothing);
     expect(find.textContaining('Lives'), findsNothing);
   });
 
-  testWidgets('idle 850ms recognizes then clears canvas, keeps prediction', (
+  testWidgets('tapping a mapped option confirms the selection', (tester) async {
+    final cubit = _SeededSessionCubit(
+      initial: const GameSessionState(
+        phase: RoundPhase.result,
+        candidates: _threeGuesses,
+      ),
+    );
+    addTearDown(cubit.close);
+
+    await pumpMatch(tester, surface: const Size(1280, 800), cubit: cubit);
+
+    await tester.tap(find.byKey(const Key('match_picker_option_1')));
+    await tester.pump();
+
+    expect(cubit.state.prediction?.label, 'square');
+    expect(find.byKey(const Key('match_prediction_picker')), findsOneWidget);
+  });
+
+  testWidgets('tapping an unmapped option does not select it', (tester) async {
+    final cubit = _SeededSessionCubit(
+      initial: const GameSessionState(
+        phase: RoundPhase.result,
+        candidates: [_circle, _unmapped, _triangle],
+      ),
+    );
+    addTearDown(cubit.close);
+
+    await pumpMatch(tester, surface: const Size(1280, 800), cubit: cubit);
+
+    await tester.tap(find.byKey(const Key('match_picker_option_1')));
+    await tester.pump();
+    expect(cubit.state.prediction, isNull);
+
+    await tester.tap(find.byKey(const Key('match_picker_option_0')));
+    await tester.pump();
+    expect(cubit.state.prediction?.label, 'circle');
+  });
+
+  testWidgets('new stroke dismisses the picker', (tester) async {
+    final cubit = _SeededSessionCubit(
+      initial: const GameSessionState(
+        phase: RoundPhase.result,
+        candidates: _threeGuesses,
+        prediction: _circle,
+      ),
+    );
+    addTearDown(cubit.close);
+
+    await pumpMatch(tester, surface: const Size(1280, 800), cubit: cubit);
+    expect(find.byKey(const Key('match_prediction_picker')), findsOneWidget);
+
+    cubit.onStrokeStart();
+    await tester.pump();
+
+    expect(find.byKey(const Key('match_prediction_picker')), findsNothing);
+    expect(cubit.state.candidates, isEmpty);
+    expect(cubit.state.prediction, isNull);
+  });
+
+  testWidgets('idle 850ms recognizes then clears canvas, keeps candidates', (
     tester,
   ) async {
     final strokes = StrokeStore();
@@ -96,7 +170,6 @@ void main() {
       strokes: strokes,
     );
     addTearDown(cubit.close);
-    // Skip loading — seed ready directly via a stub load.
     await cubit.loadModel();
 
     strokes.startStroke(const Offset(10, 10));
@@ -110,7 +183,12 @@ void main() {
     await tester.pump(); // flush recognize microtasks
 
     expect(cubit.state.phase, RoundPhase.result);
-    expect(cubit.state.prediction?.label, 'circle');
+    expect(cubit.state.candidates.map((c) => c.label), [
+      'circle',
+      'square',
+      'triangle',
+    ]);
+    expect(cubit.state.prediction, isNull);
     expect(strokes.hasStrokes, isFalse);
   });
 }

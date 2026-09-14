@@ -96,6 +96,7 @@ class DoodleSpriteSlot extends PositionComponent
 
   @override
   bool listenWhen(GameSessionState previousState, GameSessionState newState) {
+    // [prediction] is the confirmed picker choice, not the raw top-1 guess.
     return previousState.prediction?.label != newState.prediction?.label ||
         previousState.phase != newState.phase;
   }

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../game/doodle_forge_game.dart';
+import '../game/doodle_sprite_map.dart';
 import '../game/game_session.dart';
 import '../game/stroke_store.dart';
 import '../recognition/quickdraw_classifier.dart';
@@ -151,38 +152,122 @@ class _DrawingPanel extends StatelessWidget {
               },
             ),
           ),
-          SizedBox(height: 72, child: _PredictionHud(state: state)),
+          SizedBox(height: 108, child: _PredictionPicker(state: state)),
         ],
       ),
     );
   }
 }
 
-/// Informative model output only (label + confidence).
-class _PredictionHud extends StatelessWidget {
-  const _PredictionHud({required this.state});
+/// Top-3 idle guesses. Tap a mapped option to confirm it onto the map.
+class _PredictionPicker extends StatelessWidget {
+  const _PredictionPicker({required this.state});
 
   final GameSessionState state;
 
   @override
   Widget build(BuildContext context) {
-    final prediction = state.prediction;
-    if (prediction == null) {
+    if (state.phase != RoundPhase.result || state.candidates.isEmpty) {
       return const SizedBox.shrink();
     }
 
-    return Center(
-      child: Text(
-        key: const Key('match_hud_prediction'),
-        '${prediction.label}  '
-        '${(prediction.confidence * 100).toStringAsFixed(0)}%',
-        style: const TextStyle(
-          color: MatchPalette.textPrimary,
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
+    return Row(
+      key: const Key('match_prediction_picker'),
+      children: [
+        for (var i = 0; i < state.candidates.length; i++) ...[
+          if (i > 0) const SizedBox(width: 6),
+          Expanded(
+            child: _PredictionOption(
+              index: i,
+              prediction: state.candidates[i],
+              selected: state.prediction?.label == state.candidates[i].label,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _PredictionOption extends StatelessWidget {
+  const _PredictionOption({
+    required this.index,
+    required this.prediction,
+    required this.selected,
+  });
+
+  final int index;
+  final Prediction prediction;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final entry = spriteEntryForLabel(prediction.label);
+    final mapped = entry != null;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: Key('match_picker_option_$index'),
+        onTap: mapped
+            ? () => context.read<GameSessionCubit>().selectCandidate(index)
+            : null,
+        borderRadius: BorderRadius.circular(10),
+        child: Opacity(
+          opacity: mapped ? 1 : 0.45,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            decoration: BoxDecoration(
+              color: selected
+                  ? const Color(0x33C4A574)
+                  : const Color(0x221E2430),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: selected ? MatchPalette.accent : MatchPalette.panelEdge,
+                width: selected ? 1.5 : 1,
+              ),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (entry != null)
+                  entry.asset.image(
+                    width: 40,
+                    height: 40,
+                    filterQuality: FilterQuality.none,
+                    fit: BoxFit.contain,
+                  )
+                else
+                  const SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: ColoredBox(color: MatchPalette.panelEdge),
+                  ),
+                const SizedBox(height: 4),
+                Text(
+                  _displayLabel(prediction.label),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: MatchPalette.textPrimary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
-        textAlign: TextAlign.center,
       ),
     );
   }
+}
+
+/// Classifier ids are lowercase (`stop sign`); show them sentence-cased.
+String _displayLabel(String label) {
+  if (label.isEmpty) return label;
+  return '${label[0].toUpperCase()}${label.substring(1)}';
 }
