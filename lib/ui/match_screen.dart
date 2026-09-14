@@ -204,7 +204,6 @@ class _PredictionOption extends StatelessWidget {
   Widget build(BuildContext context) {
     final entry = spriteEntryForLabel(prediction.label);
     final mapped = entry != null;
-    final percent = (prediction.confidence * 100).toStringAsFixed(0);
 
     return Material(
       color: Colors.transparent,
@@ -248,7 +247,7 @@ class _PredictionOption extends StatelessWidget {
                   ),
                 const SizedBox(height: 4),
                 Text(
-                  prediction.label,
+                  _displayLabel(prediction.label),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
@@ -258,13 +257,6 @@ class _PredictionOption extends StatelessWidget {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                Text(
-                  '$percent%',
-                  style: const TextStyle(
-                    color: MatchPalette.textMuted,
-                    fontSize: 10,
-                  ),
-                ),
               ],
             ),
           ),
@@ -272,4 +264,10 @@ class _PredictionOption extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Classifier ids are lowercase (`stop sign`); show them sentence-cased.
+String _displayLabel(String label) {
+  if (label.isEmpty) return label;
+  return '${label[0].toUpperCase()}${label.substring(1)}';
 }

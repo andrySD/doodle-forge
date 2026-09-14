@@ -94,12 +94,10 @@ void main() {
     expect(find.byKey(const Key('match_picker_option_0')), findsOneWidget);
     expect(find.byKey(const Key('match_picker_option_1')), findsOneWidget);
     expect(find.byKey(const Key('match_picker_option_2')), findsOneWidget);
-    expect(find.text('circle'), findsOneWidget);
-    expect(find.text('square'), findsOneWidget);
-    expect(find.text('triangle'), findsOneWidget);
-    expect(find.text('91%'), findsOneWidget);
-    expect(find.text('5%'), findsOneWidget);
-    expect(find.text('2%'), findsOneWidget);
+    expect(find.text('Circle'), findsOneWidget);
+    expect(find.text('Square'), findsOneWidget);
+    expect(find.text('Triangle'), findsOneWidget);
+    expect(find.textContaining('%'), findsNothing);
     expect(find.text('Bomb'), findsNothing);
     expect(find.textContaining('Lives'), findsNothing);
   });
