@@ -38,11 +38,13 @@ class GameSessionCubit extends Cubit<GameSessionState> {
   GameSessionCubit({
     required this.classifier,
     required this.strokes,
-    this.idleDelay = const Duration(milliseconds: 1500),
+    this.idleDelay = const Duration(milliseconds: 850),
   }) : super(const GameSessionState());
 
   final QuickDrawClassifier classifier;
   final StrokeStore strokes;
+
+  /// After this idle with no new paint: recognize, then wipe the canvas.
   final Duration idleDelay;
 
   Timer? _idleTimer;
@@ -83,7 +85,14 @@ class GameSessionCubit extends Cubit<GameSessionState> {
   void onStrokeEnd() {
     _idleTimer?.cancel();
     if (state.phase == RoundPhase.loading) return;
-    _idleTimer = Timer(idleDelay, recognize);
+    _idleTimer = Timer(idleDelay, _recognizeThenClearCanvas);
+  }
+
+  /// Idle timeout: run recognition, then clear strokes (prediction stays).
+  Future<void> _recognizeThenClearCanvas() async {
+    await recognize();
+    if (isClosed) return;
+    strokes.clear();
   }
 
   Future<void> recognize() async {
@@ -119,15 +128,6 @@ class GameSessionCubit extends Cubit<GameSessionState> {
         ),
       );
     }
-  }
-
-  void clear() {
-    _idleTimer?.cancel();
-    _recognizeGen++;
-    strokes.clear();
-    if (state.phase == RoundPhase.loading) return;
-
-    emit(const GameSessionState(phase: RoundPhase.ready));
   }
 
   @override

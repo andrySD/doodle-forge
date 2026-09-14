@@ -22,7 +22,11 @@ class MainApp extends StatelessWidget {
     return MaterialApp(
       title: 'Doodle Forge',
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF8B7355),
+          brightness: Brightness.dark,
+        ),
+        scaffoldBackgroundColor: const Color(0xFF1E2430),
         useMaterial3: true,
       ),
       home: const MatchScreen(),
