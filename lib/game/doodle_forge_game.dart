@@ -3,6 +3,7 @@ import 'package:flame/game.dart';
 import 'package:flame_bloc/flame_bloc.dart';
 import 'package:flutter/painting.dart';
 
+import '../gen/assets.gen.dart';
 import 'doodle_sprite_map.dart';
 import 'game_session.dart';
 
@@ -12,7 +13,7 @@ class DoodleForgeGame extends FlameGame {
   final GameSessionCubit sessionCubit;
 
   @override
-  Color backgroundColor() => const Color(0xFF2A2F3A);
+  Color backgroundColor() => const Color(0xFF1E2430);
 
   @override
   Future<void> onLoad() async {
@@ -22,8 +23,58 @@ class DoodleForgeGame extends FlameGame {
     await world.add(
       FlameBlocProvider<GameSessionCubit, GameSessionState>.value(
         value: sessionCubit,
-        children: [DoodleSpriteSlot()],
+        children: [BattlefieldMap(), DoodleSpriteSlot()],
       ),
+    );
+  }
+}
+
+/// Static isometric snow-tile grid — visual map only (no pathfinding).
+class BattlefieldMap extends PositionComponent
+    with HasGameReference<DoodleForgeGame> {
+  static const int cols = 5;
+  static const int rows = 4;
+  static const double tileSize = 72;
+  static const double isoHalfW = tileSize * 0.5;
+  static const double isoHalfH = tileSize * 0.28;
+
+  @override
+  Future<void> onLoad() async {
+    final sprite = await Sprite.load(
+      Assets.sprites.snowTile.path,
+      images: game.images,
+    );
+
+    // Origin at viewport center; build a small diamond grid behind the unit.
+    for (var row = 0; row < rows; row++) {
+      for (var col = 0; col < cols; col++) {
+        final x = (col - row) * isoHalfW;
+        final y = (col + row) * isoHalfH;
+        await add(
+          SpriteComponent(
+            sprite: sprite,
+            size: Vector2.all(tileSize),
+            anchor: Anchor.center,
+            position: Vector2(x, y),
+            // Paint tiles slightly dimmer so the summoned unit reads on top.
+            paint: Paint()
+              ..filterQuality = FilterQuality.none
+              ..colorFilter = const ColorFilter.mode(
+                Color(0xFFB0B8C4),
+                BlendMode.modulate,
+              ),
+            priority: row + col,
+          ),
+        );
+      }
+    }
+
+    // Center the grid roughly under the camera origin.
+    final centerCol = (cols - 1) / 2;
+    final centerRow = (rows - 1) / 2;
+    position = Vector2(
+      -(centerCol - centerRow) * isoHalfW,
+      -(centerCol + centerRow) * isoHalfH,
     );
   }
 }
@@ -36,6 +87,12 @@ class DoodleSpriteSlot extends PositionComponent
 
   SpriteComponent? _sprite;
   String? _shownLabel;
+
+  @override
+  Future<void> onLoad() async {
+    // Draw above the tile grid.
+    priority = 100;
+  }
 
   @override
   bool listenWhen(GameSessionState previousState, GameSessionState newState) {
@@ -73,14 +130,14 @@ class DoodleSpriteSlot extends PositionComponent
     _clearSprite();
     _shownLabel = label;
 
-    // Camera viewfinder defaults to world origin at viewport center.
-    // Native sprites are 64×64; nearest-neighbor keeps edges crisp at 1:1.
     final component = SpriteComponent(
       sprite: sprite,
       size: Vector2.all(spriteSize),
       anchor: Anchor.center,
-      position: Vector2.zero(),
+      // Slight lift so the unit sits on the center tile, not buried in it.
+      position: Vector2(0, -18),
       paint: Paint()..filterQuality = FilterQuality.none,
+      priority: 100,
     );
     _sprite = component;
     await add(component);
