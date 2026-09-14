@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../recognition/canvas_preprocessor.dart';
 import '../recognition/quickdraw_classifier.dart';
+import 'doodle_sprite_map.dart';
 import 'stroke_store.dart';
 
 enum RoundPhase { loading, ready, recognizing, result }
@@ -11,23 +12,32 @@ enum RoundPhase { loading, ready, recognizing, result }
 class GameSessionState {
   const GameSessionState({
     this.phase = RoundPhase.loading,
+    this.candidates = const [],
     this.prediction,
     this.error,
   });
 
   final RoundPhase phase;
+
+  /// Ranked idle-recognition guesses (up to 3). Empty until a result lands.
+  final List<Prediction> candidates;
+
+  /// Player-confirmed pick from [candidates]. Null until they tap an option.
   final Prediction? prediction;
   final String? error;
 
   GameSessionState copyWith({
     RoundPhase? phase,
+    List<Prediction>? candidates,
     Prediction? prediction,
     String? error,
+    bool clearCandidates = false,
     bool clearPrediction = false,
     bool clearError = false,
   }) {
     return GameSessionState(
       phase: phase ?? this.phase,
+      candidates: clearCandidates ? const [] : (candidates ?? this.candidates),
       prediction: clearPrediction ? null : (prediction ?? this.prediction),
       error: clearError ? null : (error ?? this.error),
     );
@@ -76,6 +86,7 @@ class GameSessionCubit extends Cubit<GameSessionState> {
     emit(
       state.copyWith(
         phase: RoundPhase.ready,
+        clearCandidates: true,
         clearPrediction: true,
         clearError: true,
       ),
@@ -88,7 +99,18 @@ class GameSessionCubit extends Cubit<GameSessionState> {
     _idleTimer = Timer(idleDelay, _recognizeThenClearCanvas);
   }
 
-  /// Idle timeout: run recognition, then clear strokes (prediction stays).
+  /// Confirm a picker option. No-op when the index is out of range or unmapped.
+  void selectCandidate(int index) {
+    if (state.phase != RoundPhase.result) return;
+    if (index < 0 || index >= state.candidates.length) return;
+
+    final choice = state.candidates[index];
+    if (spriteEntryForLabel(choice.label) == null) return;
+
+    emit(state.copyWith(prediction: choice));
+  }
+
+  /// Idle timeout: run recognition, then clear strokes (candidates stay).
   Future<void> _recognizeThenClearCanvas() async {
     await recognize();
     if (isClosed) return;
@@ -106,6 +128,7 @@ class GameSessionCubit extends Cubit<GameSessionState> {
     emit(
       state.copyWith(
         phase: RoundPhase.recognizing,
+        clearCandidates: true,
         clearPrediction: true,
         clearError: true,
       ),
@@ -113,11 +136,14 @@ class GameSessionCubit extends Cubit<GameSessionState> {
 
     try {
       final pixels = strokesToInput(strokes.allStrokes);
-      final results = classifier.predict(pixels, topK: 1);
+      final results = classifier.predict(pixels, topK: 3);
       if (isClosed || gen != _recognizeGen) return;
 
       emit(
-        GameSessionState(phase: RoundPhase.result, prediction: results.first),
+        GameSessionState(
+          phase: RoundPhase.result,
+          candidates: results.take(3).toList(growable: false),
+        ),
       );
     } catch (e) {
       if (isClosed || gen != _recognizeGen) return;
