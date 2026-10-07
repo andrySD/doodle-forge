@@ -96,15 +96,17 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('thirty tiles are path, three pads, rest ground', (tester) async {
+  testWidgets('thirty-six tiles are path, three pads, rest ground', (
+    tester,
+  ) async {
     final (_, map) = await pumpGame(tester);
 
-    expect(map.tiles.where((t) => t.type == MapCellType.path), hasLength(30));
+    expect(map.tiles.where((t) => t.type == MapCellType.path), hasLength(36));
     expect(
       map.tiles.where((t) => t.type == MapCellType.towerPad),
       hasLength(3),
     );
-    expect(map.tiles.where((t) => t.type == MapCellType.ground), hasLength(66));
+    expect(map.tiles.where((t) => t.type == MapCellType.ground), hasLength(60));
   });
 
   testWidgets('path, pad and ground tiles are visually distinct', (

@@ -6,12 +6,12 @@ void main() {
   const fork = GridPoint(4, 5);
   const rejoin = GridPoint(2, 5);
 
-  test('v1 grid is exactly 11x9 with two 27-cell routes', () {
+  test('v1 grid is exactly 11x9 with two 33-cell routes', () {
     expect(layout.cols, 11);
     expect(layout.rows, 9);
     expect(layout.routes, hasLength(2));
     for (final route in layout.routes) {
-      expect(route, hasLength(27), reason: 'each route runs spawn to base');
+      expect(route, hasLength(33), reason: 'each route runs spawn to base');
     }
   });
 
@@ -59,7 +59,7 @@ void main() {
     final routeA = layout.routes[0].toSet();
     final routeB = layout.routes[1].toSet();
 
-    expect(routeA.intersection(routeB), hasLength(24));
+    expect(routeA.intersection(routeB), hasLength(30));
     expect(routeA.intersection(routeB), containsAll([fork, rejoin]));
     expect(routeA.difference(routeB), {
       const GridPoint(4, 4),
@@ -73,8 +73,8 @@ void main() {
     });
   });
 
-  test('v1 has 30 path cells, 3 pads, 66 ground, 99 total', () {
-    expect(layout.pathCells, hasLength(30));
+  test('v1 has 36 path cells, 3 pads, 60 ground, 99 total', () {
+    expect(layout.pathCells, hasLength(36));
     expect(layout.towerPads, hasLength(3));
     expect(layout.cols * layout.rows, 99);
 
@@ -84,7 +84,7 @@ void main() {
         if (layout.cellTypeAt(col, row) == MapCellType.ground) ground++;
       }
     }
-    expect(ground, 66);
+    expect(ground, 60);
   });
 
   test('tower pads never overlap the path', () {
@@ -94,8 +94,8 @@ void main() {
   test('tower pads sit in curves with at least 3 path neighbors', () {
     // GridPoint overrides ==, so this map can't be const.
     final pathNeighborCount = <GridPoint, int>{
-      const GridPoint(9, 1): 3,
-      const GridPoint(9, 3): 4,
+      const GridPoint(8, 1): 3,
+      const GridPoint(9, 7): 3,
       const GridPoint(3, 5): 4,
     };
     for (final pad in layout.towerPads) {
@@ -147,7 +147,7 @@ void main() {
         groundCount++;
       }
     }
-    expect(groundCount, 66);
+    expect(groundCount, 60);
   });
 
   test('every path cell and pad is in bounds', () {
