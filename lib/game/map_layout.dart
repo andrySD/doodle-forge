@@ -78,96 +78,98 @@ class MapLayout {
   bool isBuildable(int col, int row) =>
       inBounds(col, row) && cellTypeAt(col, row) == MapCellType.towerPad;
 
-  /// v1 map: 11x9 grid with one winding, curved enemy path and three
+  /// v1 map: 15x13 grid with one winding, curved enemy path and three
   /// tower pads.
   ///
-  /// The route: entry (10,0) — the GREEN spot in the product vision, at
-  /// the right corner of the diamond — runs west into wide hook #1 around
-  /// pad (8,1) via (7,0)/(7,1)/(7,2), then down the lower-right edge
-  /// (10,2)…(10,8), turning AT the bottom corner. Wide hook #2 around
-  /// pad (9,7) — (9,8)/(8,8)/(8,7)/(8,6) — carries the second curve to
-  /// the bottom corner so it cannot merge with hook #1 into a block. The
-  /// west run (8,5)…(5,5) reaches the fork at (4,5), where the path
-  /// loops around pad (3,5): route A swings north via (4,4)/(3,4)/(2,4),
-  /// route B swings south via (4,6)/(3,6)/(2,6), and both rejoin at
-  /// (2,5). The tail (1,5)…(1,8) reaches the exit/base (0,8) — the
-  /// YELLOW spot enemies must reach, at the left corner.
+  /// The route is intentionally inset 2 tiles from the board border so
+  /// grey ground surrounds it on all sides — the canvas for later
+  /// decoration (trees, rocks, particles).
+  ///
+  /// The route: entry (12,2) — the GREEN spot in the product vision —
+  /// runs west into wide hook #1 around pad (10,3) via (9,2)/(9,3)/(9,4),
+  /// then down the right side (12,4)…(12,10), turning at (12,10). Wide
+  /// hook #2 around pad (11,9) — (11,10)/(10,10)/(10,9)/(10,8) — keeps
+  /// the second curve readable. The west run (10,7)…(6,7) reaches the
+  /// fork at (6,7), where the path loops around pad (5,7): route A swings
+  /// north via (6,6)/(5,6)/(4,6), route B swings south via (6,8)/(5,8)/
+  /// (4,8), and both rejoin at (4,7). The tail (3,7)…(3,10) reaches the
+  /// exit/base (2,10) — the YELLOW spot enemies must reach.
   static const MapLayout v1 = MapLayout(
-    cols: 11,
-    rows: 9,
-    towerPads: [GridPoint(8, 1), GridPoint(9, 7), GridPoint(3, 5)],
+    cols: 15,
+    rows: 13,
+    towerPads: [GridPoint(10, 3), GridPoint(11, 9), GridPoint(5, 7)],
     routes: [
       // Route A (north side of the loop).
       [
-        GridPoint(10, 0),
-        GridPoint(9, 0),
-        GridPoint(8, 0),
-        GridPoint(7, 0),
-        GridPoint(7, 1),
-        GridPoint(7, 2),
-        GridPoint(8, 2),
-        GridPoint(9, 2),
+        GridPoint(12, 2),
+        GridPoint(11, 2),
         GridPoint(10, 2),
-        GridPoint(10, 3),
+        GridPoint(9, 2),
+        GridPoint(9, 3),
+        GridPoint(9, 4),
         GridPoint(10, 4),
-        GridPoint(10, 5),
-        GridPoint(10, 6),
-        GridPoint(10, 7),
+        GridPoint(11, 4),
+        GridPoint(12, 4),
+        GridPoint(12, 5),
+        GridPoint(12, 6),
+        GridPoint(12, 7),
+        GridPoint(12, 8),
+        GridPoint(12, 9),
+        GridPoint(12, 10),
+        GridPoint(11, 10),
+        GridPoint(10, 10),
+        GridPoint(10, 9),
         GridPoint(10, 8),
-        GridPoint(9, 8),
-        GridPoint(8, 8),
+        GridPoint(10, 7),
+        GridPoint(9, 7),
         GridPoint(8, 7),
-        GridPoint(8, 6),
-        GridPoint(8, 5),
-        GridPoint(7, 5),
-        GridPoint(6, 5),
-        GridPoint(5, 5),
-        GridPoint(4, 5),
-        GridPoint(4, 4),
-        GridPoint(3, 4),
-        GridPoint(2, 4),
-        GridPoint(2, 5),
-        GridPoint(1, 5),
-        GridPoint(1, 6),
-        GridPoint(1, 7),
-        GridPoint(1, 8),
-        GridPoint(0, 8),
+        GridPoint(7, 7),
+        GridPoint(6, 7),
+        GridPoint(6, 6),
+        GridPoint(5, 6),
+        GridPoint(4, 6),
+        GridPoint(4, 7),
+        GridPoint(3, 7),
+        GridPoint(3, 8),
+        GridPoint(3, 9),
+        GridPoint(3, 10),
+        GridPoint(2, 10),
       ],
       // Route B (south side of the loop).
       [
-        GridPoint(10, 0),
-        GridPoint(9, 0),
-        GridPoint(8, 0),
-        GridPoint(7, 0),
-        GridPoint(7, 1),
-        GridPoint(7, 2),
-        GridPoint(8, 2),
-        GridPoint(9, 2),
+        GridPoint(12, 2),
+        GridPoint(11, 2),
         GridPoint(10, 2),
-        GridPoint(10, 3),
+        GridPoint(9, 2),
+        GridPoint(9, 3),
+        GridPoint(9, 4),
         GridPoint(10, 4),
-        GridPoint(10, 5),
-        GridPoint(10, 6),
-        GridPoint(10, 7),
+        GridPoint(11, 4),
+        GridPoint(12, 4),
+        GridPoint(12, 5),
+        GridPoint(12, 6),
+        GridPoint(12, 7),
+        GridPoint(12, 8),
+        GridPoint(12, 9),
+        GridPoint(12, 10),
+        GridPoint(11, 10),
+        GridPoint(10, 10),
+        GridPoint(10, 9),
         GridPoint(10, 8),
-        GridPoint(9, 8),
-        GridPoint(8, 8),
+        GridPoint(10, 7),
+        GridPoint(9, 7),
         GridPoint(8, 7),
-        GridPoint(8, 6),
-        GridPoint(8, 5),
-        GridPoint(7, 5),
-        GridPoint(6, 5),
-        GridPoint(5, 5),
-        GridPoint(4, 5),
-        GridPoint(4, 6),
-        GridPoint(3, 6),
-        GridPoint(2, 6),
-        GridPoint(2, 5),
-        GridPoint(1, 5),
-        GridPoint(1, 6),
-        GridPoint(1, 7),
-        GridPoint(1, 8),
-        GridPoint(0, 8),
+        GridPoint(7, 7),
+        GridPoint(6, 7),
+        GridPoint(6, 8),
+        GridPoint(5, 8),
+        GridPoint(4, 8),
+        GridPoint(4, 7),
+        GridPoint(3, 7),
+        GridPoint(3, 8),
+        GridPoint(3, 9),
+        GridPoint(3, 10),
+        GridPoint(2, 10),
       ],
     ],
   );

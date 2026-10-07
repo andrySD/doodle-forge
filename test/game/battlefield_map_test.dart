@@ -48,9 +48,10 @@ void main() {
   final layout = MapLayout.v1;
 
   Future<(DoodleForgeGame, BattlefieldMap)> pumpGame(
-    WidgetTester tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(800, 400));
+    WidgetTester tester, {
+    Size surface = const Size(800, 400),
+  }) async {
+    await tester.binding.setSurfaceSize(surface);
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     final cubit = _SeededSessionCubit();
@@ -92,7 +93,7 @@ void main() {
   testWidgets('map renders one tile per v1 cell', (tester) async {
     final (_, map) = await pumpGame(tester);
 
-    expect(map.tiles, hasLength(99));
+    expect(map.tiles, hasLength(195));
     expect(tester.takeException(), isNull);
   });
 
@@ -106,7 +107,10 @@ void main() {
       map.tiles.where((t) => t.type == MapCellType.towerPad),
       hasLength(3),
     );
-    expect(map.tiles.where((t) => t.type == MapCellType.ground), hasLength(60));
+    expect(
+      map.tiles.where((t) => t.type == MapCellType.ground),
+      hasLength(156),
+    );
   });
 
   testWidgets('path, pad and ground tiles are visually distinct', (
@@ -163,8 +167,8 @@ void main() {
     );
     final base = map.decorTiles.firstWhere((t) => t.kind == MapDecorKind.base);
 
-    expect(spawn.cell, const GridPoint(10, 0));
-    expect(base.cell, const GridPoint(0, 8));
+    expect(spawn.cell, const GridPoint(12, 2));
+    expect(base.cell, const GridPoint(2, 10));
     expect(
       spawn.sprite!.image,
       same(game.images.fromCache(Assets.sprites.spawnSquare.path)),
@@ -180,9 +184,9 @@ void main() {
     final baseAccent = map.accents.firstWhere(
       (t) => t.kind == MapAccentKind.base,
     );
-    expect(spawnAccent.cell, const GridPoint(10, 0));
+    expect(spawnAccent.cell, const GridPoint(12, 2));
     expect(spawnAccent.ringTint, BattlefieldMap.spawnAccentTint);
-    expect(baseAccent.cell, const GridPoint(0, 8));
+    expect(baseAccent.cell, const GridPoint(2, 10));
     expect(baseAccent.ringTint, BattlefieldMap.baseAccentTint);
     expect(spawnAccent.ringTint, isNot(baseAccent.ringTint));
   });
@@ -236,5 +240,44 @@ void main() {
       extent.y * zoom / canvas.y,
     );
     expect(fill, closeTo(1, 1e-3));
+  });
+
+  testWidgets('camera zoom adapts to different surface sizes', (tester) async {
+    final (gameSmall, mapSmall) = await pumpGame(
+      tester,
+      surface: const Size(800, 400),
+    );
+    final zoomSmall = gameSmall.camera.viewfinder.zoom;
+    final canvasSmall = gameSmall.canvasSize;
+
+    final (gameLarge, mapLarge) = await pumpGame(
+      tester,
+      surface: const Size(1200, 700),
+    );
+    final zoomLarge = gameLarge.camera.viewfinder.zoom;
+    final canvasLarge = gameLarge.canvasSize;
+
+    expect(zoomSmall, greaterThan(0));
+    expect(zoomLarge, greaterThan(0));
+    expect(
+      zoomSmall,
+      isNot(closeTo(zoomLarge, 1e-6)),
+      reason: 'zoom must respond to the available canvas size',
+    );
+
+    // Both mounts stay contain-fit and tight on one axis.
+    for (final (map, zoom, canvas) in [
+      (mapSmall, zoomSmall, canvasSmall),
+      (mapLarge, zoomLarge, canvasLarge),
+    ]) {
+      final extent = map.boardExtent();
+      expect(extent.x * zoom, lessThanOrEqualTo(canvas.x + 1e-3));
+      expect(extent.y * zoom, lessThanOrEqualTo(canvas.y + 1e-3));
+      final fill = math.max(
+        extent.x * zoom / canvas.x,
+        extent.y * zoom / canvas.y,
+      );
+      expect(fill, closeTo(1, 1e-3));
+    }
   });
 }
