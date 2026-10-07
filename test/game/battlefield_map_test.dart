@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:doodle_forge/game/battlefield_map.dart';
@@ -74,6 +75,7 @@ void main() {
         final candidate = _mapOf(game);
         if (candidate != null &&
             candidate.tiles.isNotEmpty &&
+            candidate.accents.length == 5 &&
             candidate.decorTiles.length == 2) {
           map = candidate;
           return;
@@ -90,42 +92,66 @@ void main() {
   testWidgets('map renders one tile per v1 cell', (tester) async {
     final (_, map) = await pumpGame(tester);
 
-    expect(map.tiles, hasLength(layout.cols * layout.rows));
+    expect(map.tiles, hasLength(99));
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('fourteen tiles are path and the rest buildable', (tester) async {
+  testWidgets('thirty tiles are path, three pads, rest ground', (tester) async {
     final (_, map) = await pumpGame(tester);
 
-    final pathTiles = map.tiles.where((t) => t.type == MapCellType.path);
-    final buildableTiles = map.tiles.where(
-      (t) => t.type == MapCellType.buildable,
+    expect(map.tiles.where((t) => t.type == MapCellType.path), hasLength(30));
+    expect(
+      map.tiles.where((t) => t.type == MapCellType.towerPad),
+      hasLength(3),
     );
-    expect(pathTiles, hasLength(14));
-    expect(buildableTiles, hasLength(layout.cols * layout.rows - 14));
+    expect(map.tiles.where((t) => t.type == MapCellType.ground), hasLength(66));
   });
 
-  testWidgets('path tiles are visually distinct from buildable tiles', (
+  testWidgets('path, pad and ground tiles are visually distinct', (
     tester,
   ) async {
     final (_, map) = await pumpGame(tester);
 
     final pathTile = map.tiles.firstWhere((t) => t.type == MapCellType.path);
-    final buildableTile = map.tiles.firstWhere(
-      (t) => t.type == MapCellType.buildable,
+    final padTile = map.tiles.firstWhere((t) => t.type == MapCellType.towerPad);
+    final groundTile = map.tiles.firstWhere(
+      (t) => t.type == MapCellType.ground,
     );
 
     expect(pathTile.tileTint, BattlefieldMap.pathTint);
-    expect(buildableTile.tileTint, BattlefieldMap.buildableTint);
-    expect(pathTile.tileTint, isNot(buildableTile.tileTint));
+    expect(padTile.tileTint, BattlefieldMap.towerPadTint);
+    expect(groundTile.tileTint, BattlefieldMap.groundTint);
     expect(
-      pathTile.paint.colorFilter,
-      isNot(buildableTile.paint.colorFilter),
-      reason: 'path and buildable tiles must paint with different tints',
+      {pathTile.tileTint, padTile.tileTint, groundTile.tileTint},
+      hasLength(3),
+      reason: 'all three cell tints must differ',
+    );
+    expect(
+      padTile.paint.colorFilter,
+      isNot(pathTile.paint.colorFilter),
+      reason: 'pad tiles must paint differently from path tiles',
+    );
+    expect(
+      padTile.paint.colorFilter,
+      isNot(groundTile.paint.colorFilter),
+      reason: 'pad tiles must paint differently from ground tiles',
     );
   });
 
-  testWidgets('spawn and base decor render at the path endpoints', (
+  testWidgets('tower pads render red accent markers', (tester) async {
+    final (_, map) = await pumpGame(tester);
+
+    final padAccents = map.accents
+        .where((t) => t.kind == MapAccentKind.towerPad)
+        .toList();
+    expect(padAccents, hasLength(3));
+    expect(padAccents.map((t) => t.cell), unorderedEquals(layout.towerPads));
+    for (final accent in padAccents) {
+      expect(accent.ringTint, BattlefieldMap.towerPadTint);
+    }
+  });
+
+  testWidgets('entry decor has a green accent and base a yellow one', (
     tester,
   ) async {
     final (game, map) = await pumpGame(tester);
@@ -135,8 +161,8 @@ void main() {
     );
     final base = map.decorTiles.firstWhere((t) => t.kind == MapDecorKind.base);
 
-    expect(spawn.cell, layout.spawn);
-    expect(base.cell, layout.base);
+    expect(spawn.cell, const GridPoint(10, 0));
+    expect(base.cell, const GridPoint(0, 8));
     expect(
       spawn.sprite!.image,
       same(game.images.fromCache(Assets.sprites.spawnSquare.path)),
@@ -145,6 +171,18 @@ void main() {
       base.sprite!.image,
       same(game.images.fromCache(Assets.sprites.towerSquareTopA.path)),
     );
+
+    final spawnAccent = map.accents.firstWhere(
+      (t) => t.kind == MapAccentKind.spawn,
+    );
+    final baseAccent = map.accents.firstWhere(
+      (t) => t.kind == MapAccentKind.base,
+    );
+    expect(spawnAccent.cell, const GridPoint(10, 0));
+    expect(spawnAccent.ringTint, BattlefieldMap.spawnAccentTint);
+    expect(baseAccent.cell, const GridPoint(0, 8));
+    expect(baseAccent.ringTint, BattlefieldMap.baseAccentTint);
+    expect(spawnAccent.ringTint, isNot(baseAccent.ringTint));
   });
 
   testWidgets('cellCenter matches the spawn tile position', (tester) async {
@@ -160,7 +198,41 @@ void main() {
 
     final baseCenter = map.cellCenter(layout.base);
     // Flame's Vector2 stores 32-bit floats, so allow float32 rounding.
-    expect(baseCenter.x, closeTo((5 - 4) * BattlefieldMap.isoHalfW, 1e-4));
-    expect(baseCenter.y, closeTo((5 + 4) * BattlefieldMap.isoHalfH, 1e-4));
+    expect(
+      baseCenter.x,
+      closeTo(
+        (layout.base.col - layout.base.row) * BattlefieldMap.isoHalfW,
+        1e-4,
+      ),
+    );
+    expect(
+      baseCenter.y,
+      closeTo(
+        (layout.base.col + layout.base.row) * BattlefieldMap.isoHalfH,
+        1e-4,
+      ),
+    );
+  });
+
+  testWidgets('camera zoom contain-fits the board in the game area', (
+    tester,
+  ) async {
+    final (game, map) = await pumpGame(tester);
+
+    final zoom = game.camera.viewfinder.zoom;
+    expect(zoom, greaterThan(0));
+
+    // Projected board must fit the canvas without cropping.
+    final canvas = game.canvasSize;
+    final extent = map.boardExtent();
+    expect(extent.x * zoom, lessThanOrEqualTo(canvas.x + 1e-3));
+    expect(extent.y * zoom, lessThanOrEqualTo(canvas.y + 1e-3));
+
+    // Contain-fit is tight: one axis exactly fills the available space.
+    final fill = math.max(
+      extent.x * zoom / canvas.x,
+      extent.y * zoom / canvas.y,
+    );
+    expect(fill, closeTo(1, 1e-3));
   });
 }

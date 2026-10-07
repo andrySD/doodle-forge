@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:doodle_forge/game/game_session.dart';
 import 'package:doodle_forge/game/stroke_store.dart';
 import 'package:doodle_forge/recognition/quickdraw_classifier.dart';
+import 'package:doodle_forge/ui/drawing_canvas.dart';
 import 'package:doodle_forge/ui/match_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -138,6 +139,25 @@ void main() {
     await tester.tap(find.byKey(const Key('match_picker_option_0')));
     await tester.pump();
     expect(cubit.state.prediction?.label, 'circle');
+  });
+
+  testWidgets('map panel is rounded with a warm border', (tester) async {
+    final cubit = _SeededSessionCubit(
+      initial: const GameSessionState(phase: RoundPhase.ready),
+    );
+    addTearDown(cubit.close);
+
+    await pumpMatch(tester, surface: const Size(1280, 800), cubit: cubit);
+
+    final panel = tester.widget<Container>(
+      find.byKey(const Key('match_map_panel')),
+    );
+    final decoration = panel.decoration! as BoxDecoration;
+    expect(decoration.borderRadius, BorderRadius.circular(20));
+    expect(decoration.color, MatchPalette.mapBg);
+    final border = decoration.border! as Border;
+    expect(border.top.color, MatchPalette.mapPanelEdge);
+    expect(border.top.width, greaterThan(0));
   });
 
   testWidgets('new stroke dismisses the picker', (tester) async {
