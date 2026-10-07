@@ -1,5 +1,6 @@
-/// Cell classification, derived from [MapLayout.path] and [MapLayout.blocked].
-enum MapCellType { buildable, path, blocked }
+/// Cell classification, derived from [MapLayout.routes],
+/// [MapLayout.towerPads] and [MapLayout.blocked].
+enum MapCellType { ground, path, towerPad, blocked }
 
 /// Immutable zero-based grid coordinate (column, row).
 class GridPoint {
@@ -19,72 +20,139 @@ class GridPoint {
   String toString() => 'GridPoint($col, $row)';
 }
 
-/// Static battle map: a fixed grid with exactly one documented enemy path.
+/// Static battle map: a fixed grid with one winding, documented enemy
+/// route set and dedicated tower pads.
 ///
-/// Cell types are derived from [path] and [blocked]; there is no redundant
-/// per-cell grid data to keep in sync.
+/// Cell types are derived from [routes], [towerPads] and [blocked]; there
+/// is no redundant per-cell grid data to keep in sync.
 class MapLayout {
   const MapLayout({
     required this.cols,
     required this.rows,
-    required this.path,
+    required this.routes,
+    this.towerPads = const [],
     this.blocked = const {},
   });
 
   final int cols;
   final int rows;
 
-  /// THE single documented enemy path: spawn = first, base = last.
-  final List<GridPoint> path;
+  /// THE documented enemy routes: each one is a full spawn→base chain.
+  ///
+  /// Routes may share trunk, fork and rejoin cells; where they split, the
+  /// walkable path forms a loop so an enemy could take either side.
+  final List<List<GridPoint>> routes;
+
+  /// Cells where user-drawn towers can be placed — the sketch's red dots.
+  ///
+  /// Never overlaps [pathCells]; these are the only buildable cells.
+  final List<GridPoint> towerPads;
 
   /// Cells that can never be built on or walked (unused by v1).
   final Set<GridPoint> blocked;
 
-  /// First path cell: where enemies enter the map.
-  GridPoint get spawn => path.first;
+  /// First cell of every route: where enemies enter the map.
+  GridPoint get spawn => routes.first.first;
 
-  /// Last path cell: the base enemies must reach.
-  GridPoint get base => path.last;
+  /// Last cell of every route: the base enemies must reach.
+  GridPoint get base => routes.first.last;
+
+  /// Union of every route cell; shared trunk/fork/rejoin cells appear once.
+  Set<GridPoint> get pathCells => {for (final route in routes) ...route};
 
   /// Whether [col]/[row] lies inside the grid.
   bool inBounds(int col, int row) =>
       col >= 0 && col < cols && row >= 0 && row < rows;
 
-  /// Cell classification, derived from [path] and [blocked]:
-  /// blocked > path > buildable.
+  /// Cell classification, derived from [routes], [towerPads] and
+  /// [blocked]: blocked > path > towerPad > ground.
   MapCellType cellTypeAt(int col, int row) {
     final cell = GridPoint(col, row);
     if (blocked.contains(cell)) return MapCellType.blocked;
-    if (path.contains(cell)) return MapCellType.path;
-    return MapCellType.buildable;
+    if (pathCells.contains(cell)) return MapCellType.path;
+    if (towerPads.contains(cell)) return MapCellType.towerPad;
+    return MapCellType.ground;
   }
 
-  /// Whether towers can be placed at [col]/[row].
+  /// Whether towers can be placed at [col]/[row] — only tower pads.
   bool isBuildable(int col, int row) =>
-      inBounds(col, row) && cellTypeAt(col, row) == MapCellType.buildable;
+      inBounds(col, row) && cellTypeAt(col, row) == MapCellType.towerPad;
 
-  /// v1 map: 6x5 grid with a single snaking enemy path and no blocked cells.
+  /// v1 map: 11x9 grid with one winding, curved enemy path and three
+  /// tower pads.
   ///
-  /// The route, cell by cell: spawn at (0,0), east to (3,0), south to
-  /// (3,2), west to (1,2), south to (1,4), east to base (5,4).
+  /// The route: entry (10,0) — the GREEN spot in the product vision —
+  /// runs west and snakes through the entry-side curves past the pads
+  /// (9,1) and (9,3), then west and south to the fork at (4,5). There the
+  /// path loops around the big pad (3,5): route A swings north via
+  /// (4,4)/(3,4)/(2,4), route B swings south via (4,6)/(3,6)/(2,6), and
+  /// both rejoin at (2,5). The tail runs south-west to the exit/base
+  /// (0,8) — the YELLOW spot enemies must reach.
   static const MapLayout v1 = MapLayout(
-    cols: 6,
-    rows: 5,
-    path: [
-      GridPoint(0, 0),
-      GridPoint(1, 0),
-      GridPoint(2, 0),
-      GridPoint(3, 0),
-      GridPoint(3, 1),
-      GridPoint(3, 2),
-      GridPoint(2, 2),
-      GridPoint(1, 2),
-      GridPoint(1, 3),
-      GridPoint(1, 4),
-      GridPoint(2, 4),
-      GridPoint(3, 4),
-      GridPoint(4, 4),
-      GridPoint(5, 4),
+    cols: 11,
+    rows: 9,
+    towerPads: [GridPoint(9, 1), GridPoint(9, 3), GridPoint(3, 5)],
+    routes: [
+      // Route A (north side of the loop).
+      [
+        GridPoint(10, 0),
+        GridPoint(9, 0),
+        GridPoint(8, 0),
+        GridPoint(8, 1),
+        GridPoint(8, 2),
+        GridPoint(9, 2),
+        GridPoint(10, 2),
+        GridPoint(10, 3),
+        GridPoint(10, 4),
+        GridPoint(9, 4),
+        GridPoint(8, 4),
+        GridPoint(8, 3),
+        GridPoint(7, 3),
+        GridPoint(6, 3),
+        GridPoint(6, 4),
+        GridPoint(6, 5),
+        GridPoint(5, 5),
+        GridPoint(4, 5),
+        GridPoint(4, 4),
+        GridPoint(3, 4),
+        GridPoint(2, 4),
+        GridPoint(2, 5),
+        GridPoint(1, 5),
+        GridPoint(1, 6),
+        GridPoint(1, 7),
+        GridPoint(1, 8),
+        GridPoint(0, 8),
+      ],
+      // Route B (south side of the loop).
+      [
+        GridPoint(10, 0),
+        GridPoint(9, 0),
+        GridPoint(8, 0),
+        GridPoint(8, 1),
+        GridPoint(8, 2),
+        GridPoint(9, 2),
+        GridPoint(10, 2),
+        GridPoint(10, 3),
+        GridPoint(10, 4),
+        GridPoint(9, 4),
+        GridPoint(8, 4),
+        GridPoint(8, 3),
+        GridPoint(7, 3),
+        GridPoint(6, 3),
+        GridPoint(6, 4),
+        GridPoint(6, 5),
+        GridPoint(5, 5),
+        GridPoint(4, 5),
+        GridPoint(4, 6),
+        GridPoint(3, 6),
+        GridPoint(2, 6),
+        GridPoint(2, 5),
+        GridPoint(1, 5),
+        GridPoint(1, 6),
+        GridPoint(1, 7),
+        GridPoint(1, 8),
+        GridPoint(0, 8),
+      ],
     ],
   );
 }

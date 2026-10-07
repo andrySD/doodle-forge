@@ -74,9 +74,26 @@ class _MatchViewState extends State<_MatchView> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Expanded(
-                          child: GameWidget(
-                            game: _game!,
-                            key: const Key('match_map'),
+                          child: Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Container(
+                              key: const Key('match_map_panel'),
+                              decoration: BoxDecoration(
+                                color: MatchPalette.mapBg,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: MatchPalette.mapPanelEdge,
+                                  width: 1.5,
+                                ),
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(18.5),
+                                child: GameWidget(
+                                  game: _game!,
+                                  key: const Key('match_map'),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                         Container(

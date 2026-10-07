@@ -19,8 +19,31 @@ class DoodleForgeGame extends FlameGame {
 
   final GameSessionCubit sessionCubit;
 
+  /// The map board. Held as a field so the camera can fit to it before the
+  /// component tree is mounted.
+  late final BattlefieldMap _battlefield = BattlefieldMap(layout: MapLayout.v1);
+
   @override
   Color backgroundColor() => const Color(0xFF1E2430);
+
+  @override
+  void onGameResize(Vector2 size) {
+    super.onGameResize(size);
+    _fitCameraToBoard(size);
+  }
+
+  /// Contain-fits the board into the game area, centered.
+  ///
+  /// Only the camera zoom changes: world coordinates stay untouched, so the
+  /// map and the [DoodleSpriteSlot] drop VFX scale together.
+  void _fitCameraToBoard(Vector2 canvas) {
+    final extent = _battlefield.boardExtent();
+    if (canvas.x <= 0 || canvas.y <= 0) return;
+    if (extent.x <= 0 || extent.y <= 0) return;
+    final zoom = math.min(canvas.x / extent.x, canvas.y / extent.y);
+    if (!zoom.isFinite || zoom <= 0) return;
+    camera.viewfinder.zoom = zoom;
+  }
 
   @override
   Future<void> onLoad() async {
@@ -30,10 +53,7 @@ class DoodleForgeGame extends FlameGame {
     await world.add(
       FlameBlocProvider<GameSessionCubit, GameSessionState>.value(
         value: sessionCubit,
-        children: [
-          BattlefieldMap(layout: MapLayout.v1),
-          DoodleSpriteSlot(),
-        ],
+        children: [_battlefield, DoodleSpriteSlot()],
       ),
     );
   }
