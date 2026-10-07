@@ -81,35 +81,45 @@ class MapLayout {
   /// v1 map: 11x9 grid with one winding, curved enemy path and three
   /// tower pads.
   ///
-  /// The route: entry (10,0) — the GREEN spot in the product vision —
-  /// runs west and snakes through the entry-side curves past the pads
-  /// (9,1) and (9,3), then west and south to the fork at (4,5). There the
-  /// path loops around the big pad (3,5): route A swings north via
-  /// (4,4)/(3,4)/(2,4), route B swings south via (4,6)/(3,6)/(2,6), and
-  /// both rejoin at (2,5). The tail runs south-west to the exit/base
-  /// (0,8) — the YELLOW spot enemies must reach.
+  /// The route: entry (10,0) — the GREEN spot in the product vision, at
+  /// the right corner of the diamond — runs west into wide hook #1 around
+  /// pad (8,1) via (7,0)/(7,1)/(7,2), then down the lower-right edge
+  /// (10,2)…(10,8), turning AT the bottom corner. Wide hook #2 around
+  /// pad (9,7) — (9,8)/(8,8)/(8,7)/(8,6) — carries the second curve to
+  /// the bottom corner so it cannot merge with hook #1 into a block. The
+  /// west run (8,5)…(5,5) reaches the fork at (4,5), where the path
+  /// loops around pad (3,5): route A swings north via (4,4)/(3,4)/(2,4),
+  /// route B swings south via (4,6)/(3,6)/(2,6), and both rejoin at
+  /// (2,5). The tail (1,5)…(1,8) reaches the exit/base (0,8) — the
+  /// YELLOW spot enemies must reach, at the left corner.
   static const MapLayout v1 = MapLayout(
     cols: 11,
     rows: 9,
-    towerPads: [GridPoint(9, 1), GridPoint(9, 3), GridPoint(3, 5)],
+    towerPads: [GridPoint(8, 1), GridPoint(9, 7), GridPoint(3, 5)],
     routes: [
       // Route A (north side of the loop).
       [
         GridPoint(10, 0),
         GridPoint(9, 0),
         GridPoint(8, 0),
-        GridPoint(8, 1),
+        GridPoint(7, 0),
+        GridPoint(7, 1),
+        GridPoint(7, 2),
         GridPoint(8, 2),
         GridPoint(9, 2),
         GridPoint(10, 2),
         GridPoint(10, 3),
         GridPoint(10, 4),
-        GridPoint(9, 4),
-        GridPoint(8, 4),
-        GridPoint(8, 3),
-        GridPoint(7, 3),
-        GridPoint(6, 3),
-        GridPoint(6, 4),
+        GridPoint(10, 5),
+        GridPoint(10, 6),
+        GridPoint(10, 7),
+        GridPoint(10, 8),
+        GridPoint(9, 8),
+        GridPoint(8, 8),
+        GridPoint(8, 7),
+        GridPoint(8, 6),
+        GridPoint(8, 5),
+        GridPoint(7, 5),
         GridPoint(6, 5),
         GridPoint(5, 5),
         GridPoint(4, 5),
@@ -128,18 +138,24 @@ class MapLayout {
         GridPoint(10, 0),
         GridPoint(9, 0),
         GridPoint(8, 0),
-        GridPoint(8, 1),
+        GridPoint(7, 0),
+        GridPoint(7, 1),
+        GridPoint(7, 2),
         GridPoint(8, 2),
         GridPoint(9, 2),
         GridPoint(10, 2),
         GridPoint(10, 3),
         GridPoint(10, 4),
-        GridPoint(9, 4),
-        GridPoint(8, 4),
-        GridPoint(8, 3),
-        GridPoint(7, 3),
-        GridPoint(6, 3),
-        GridPoint(6, 4),
+        GridPoint(10, 5),
+        GridPoint(10, 6),
+        GridPoint(10, 7),
+        GridPoint(10, 8),
+        GridPoint(9, 8),
+        GridPoint(8, 8),
+        GridPoint(8, 7),
+        GridPoint(8, 6),
+        GridPoint(8, 5),
+        GridPoint(7, 5),
         GridPoint(6, 5),
         GridPoint(5, 5),
         GridPoint(4, 5),
