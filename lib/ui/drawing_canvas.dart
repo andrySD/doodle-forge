@@ -16,6 +16,9 @@ abstract final class MatchPalette {
   static const textPrimary = Color(0xFFE8ECF4);
   static const textMuted = Color(0xFF9AA3B5);
   static const accent = Color(0xFFC4A574);
+
+  /// Warm hairline for the map panel: [accent] at low opacity.
+  static const mapPanelEdge = Color(0x59C4A574);
 }
 
 class DrawingCanvas extends StatelessWidget {

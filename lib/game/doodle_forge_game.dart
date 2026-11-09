@@ -8,18 +8,42 @@ import 'package:flutter/animation.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
-import '../gen/assets.gen.dart';
+import 'battlefield_map.dart';
 import 'doodle_sprite_map.dart';
 import 'game_session.dart';
 import 'landing_dust.dart';
+import 'map_layout.dart';
 
 class DoodleForgeGame extends FlameGame {
   DoodleForgeGame({required this.sessionCubit});
 
   final GameSessionCubit sessionCubit;
 
+  /// The map board. Held as a field so the camera can fit to it before the
+  /// component tree is mounted.
+  late final BattlefieldMap _battlefield = BattlefieldMap(layout: MapLayout.v1);
+
   @override
   Color backgroundColor() => const Color(0xFF1E2430);
+
+  @override
+  void onGameResize(Vector2 size) {
+    super.onGameResize(size);
+    _fitCameraToBoard(size);
+  }
+
+  /// Contain-fits the board into the game area, centered.
+  ///
+  /// Only the camera zoom changes: world coordinates stay untouched, so the
+  /// map and the [DoodleSpriteSlot] drop VFX scale together.
+  void _fitCameraToBoard(Vector2 canvas) {
+    final extent = _battlefield.boardExtent();
+    if (canvas.x <= 0 || canvas.y <= 0) return;
+    if (extent.x <= 0 || extent.y <= 0) return;
+    final zoom = math.min(canvas.x / extent.x, canvas.y / extent.y);
+    if (!zoom.isFinite || zoom <= 0) return;
+    camera.viewfinder.zoom = zoom;
+  }
 
   @override
   Future<void> onLoad() async {
@@ -29,58 +53,8 @@ class DoodleForgeGame extends FlameGame {
     await world.add(
       FlameBlocProvider<GameSessionCubit, GameSessionState>.value(
         value: sessionCubit,
-        children: [BattlefieldMap(), DoodleSpriteSlot()],
+        children: [_battlefield, DoodleSpriteSlot()],
       ),
-    );
-  }
-}
-
-/// Static isometric snow-tile grid — visual map only (no pathfinding).
-class BattlefieldMap extends PositionComponent
-    with HasGameReference<DoodleForgeGame> {
-  static const int cols = 5;
-  static const int rows = 4;
-  static const double tileSize = 72;
-  static const double isoHalfW = tileSize * 0.5;
-  static const double isoHalfH = tileSize * 0.28;
-
-  @override
-  Future<void> onLoad() async {
-    final sprite = await Sprite.load(
-      Assets.sprites.snowTile.path,
-      images: game.images,
-    );
-
-    // Origin at viewport center; build a small diamond grid behind the unit.
-    for (var row = 0; row < rows; row++) {
-      for (var col = 0; col < cols; col++) {
-        final x = (col - row) * isoHalfW;
-        final y = (col + row) * isoHalfH;
-        await add(
-          SpriteComponent(
-            sprite: sprite,
-            size: Vector2.all(tileSize),
-            anchor: Anchor.center,
-            position: Vector2(x, y),
-            // Paint tiles slightly dimmer so the summoned unit reads on top.
-            paint: Paint()
-              ..filterQuality = FilterQuality.none
-              ..colorFilter = const ColorFilter.mode(
-                Color(0xFFB0B8C4),
-                BlendMode.modulate,
-              ),
-            priority: row + col,
-          ),
-        );
-      }
-    }
-
-    // Center the grid roughly under the camera origin.
-    final centerCol = (cols - 1) / 2;
-    final centerRow = (rows - 1) / 2;
-    position = Vector2(
-      -(centerCol - centerRow) * isoHalfW,
-      -(centerCol + centerRow) * isoHalfH,
     );
   }
 }
