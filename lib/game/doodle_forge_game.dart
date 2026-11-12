@@ -12,6 +12,7 @@ import 'battlefield_map.dart';
 import 'doodle_sprite_map.dart';
 import 'game_session.dart';
 import 'landing_dust.dart';
+import 'map_geometry.dart';
 import 'map_layout.dart';
 import 'map_terrain.dart';
 
@@ -50,7 +51,7 @@ class DoodleForgeGame extends FlameGame {
   /// Contain-fits the board into the game area, centered.
   ///
   /// Only the camera zoom changes: world coordinates stay untouched, so the
-  /// map and the [DoodleSpriteSlot] drop VFX scale together.
+  /// map and the [DoodleTowerLayer] drop VFX scale together.
   void _fitCameraToBoard(Vector2 canvas) {
     final extent = _battlefield.boardExtent();
     if (canvas.x <= 0 || canvas.y <= 0) return;
@@ -68,13 +69,18 @@ class DoodleForgeGame extends FlameGame {
     await world.add(
       FlameBlocProvider<GameSessionCubit, GameSessionState>.value(
         value: sessionCubit,
-        children: [_battlefield, DoodleSpriteSlot()],
+        children: [_battlefield, DoodleTowerLayer()],
       ),
     );
   }
 }
 
-class DoodleSpriteSlot extends PositionComponent
+/// Renders every tower committed to [GameSessionState.placements].
+///
+/// Placements are persistent: a new stroke or a different pad never removes
+/// one. Confirming a doodle on an occupied pad replaces only that pad's
+/// tower.
+class DoodleTowerLayer extends PositionComponent
     with
         HasGameReference<DoodleForgeGame>,
         FlameBlocListenable<GameSessionCubit, GameSessionState> {
@@ -93,12 +99,19 @@ class DoodleSpriteSlot extends PositionComponent
   /// Puff origin near the sprite's feet, not its center.
   static Vector2 get dustOffset => Vector2(0, 16);
 
-  SpriteComponent? _sprite;
-  String? _shownLabel;
-  int _dropGen = 0;
+  /// Label currently rendered per cell, including ones still loading.
+  final Map<GridPoint, String> _shown = {};
+
+  /// Guards in-flight sprite loads against a later replacement of the cell.
+  final Map<GridPoint, int> _gens = {};
+
+  final Map<GridPoint, SpriteComponent> _towers = {};
 
   @visibleForTesting
-  SpriteComponent? get placedSprite => _sprite;
+  SpriteComponent? spriteAt(GridPoint cell) => _towers[cell];
+
+  @visibleForTesting
+  Iterable<SpriteComponent> get placedSprites => _towers.values;
 
   @visibleForTesting
   Iterable<ParticleSystemComponent> get dustPuffs =>
@@ -111,60 +124,76 @@ class DoodleSpriteSlot extends PositionComponent
   }
 
   @override
-  bool listenWhen(GameSessionState previousState, GameSessionState newState) {
-    // [prediction] is the confirmed picker choice, not the raw top-1 guess.
-    return previousState.prediction?.label != newState.prediction?.label ||
-        previousState.phase != newState.phase;
-  }
+  bool listenWhen(GameSessionState previousState, GameSessionState newState) =>
+      previousState.placements != newState.placements;
 
   @override
-  void onInitialState(GameSessionState state) => _applyState(state);
+  void onInitialState(GameSessionState state) => _applyPlacements(state);
 
   @override
-  void onNewState(GameSessionState state) => _applyState(state);
+  void onNewState(GameSessionState state) => _applyPlacements(state);
 
-  void _applyState(GameSessionState state) {
-    final prediction = state.prediction;
-    if (prediction == null || state.phase != RoundPhase.result) {
-      _clearSprite();
-      return;
+  void _applyPlacements(GameSessionState state) {
+    final placements = state.placements;
+
+    for (final cell in _shown.keys.toList()) {
+      if (!placements.containsKey(cell)) _removeTower(cell);
     }
-    _showLabel(prediction.label);
+
+    for (final MapEntry(key: cell, value: label) in placements.entries) {
+      if (_shown[cell] == label) continue;
+      _removeTower(cell);
+      _dropTower(cell, label);
+    }
   }
 
-  Future<void> _showLabel(String label) async {
-    if (_shownLabel == label && _sprite != null) return;
+  /// World position of a cell center: the map is centered on the origin, so
+  /// the layer must use the map offset instead of local cell coords.
+  Vector2 _worldCellCenter(GridPoint cell) {
+    final map = game._battlefield;
+    return map.isReady
+        ? map.worldCellCenter(cell)
+        : MapGeometry.cellCenter(cell) - MapGeometry.boardCenter(map.layout);
+  }
 
+  void _dropTower(GridPoint cell, String label) {
     final entry = spriteEntryForLabel(label);
-    if (entry == null) {
-      _clearSprite();
-      return;
-    }
+    if (entry == null) return;
 
-    _clearSprite();
-    final gen = _dropGen;
-    _shownLabel = label;
+    _shown[cell] = label;
+    final gen = (_gens[cell] ?? 0) + 1;
+    _gens[cell] = gen;
 
+    _dropWhenLoaded(cell, entry, gen);
+  }
+
+  Future<void> _dropWhenLoaded(
+    GridPoint cell,
+    DoodleSpriteEntry entry,
+    int gen,
+  ) async {
     final sprite = await Sprite.load(entry.asset.path, images: game.images);
-    if (!isMounted || gen != _dropGen) return;
+    if (!isMounted || _gens[cell] != gen) return;
 
+    final restPosition = _worldCellCenter(cell) + restOffset;
     final component = _DropInSprite(
       sprite: sprite,
-      onLanded: () => _onLanded(gen),
+      restPosition: restPosition,
+      onLanded: () => _onLanded(cell, gen),
     );
-    _sprite = component;
+    _towers[cell] = component;
     await add(component);
-    if (!isMounted || gen != _dropGen) {
+    if (!isMounted || _gens[cell] != gen) {
       component.removeFromParent();
-      if (identical(_sprite, component)) {
-        _sprite = null;
+      if (identical(_towers[cell], component)) {
+        _towers.remove(cell);
       }
     }
   }
 
-  void _onLanded(int gen) {
-    if (gen != _dropGen || !isMounted) return;
-    final sprite = _sprite;
+  void _onLanded(GridPoint cell, int gen) {
+    if (_gens[cell] != gen || !isMounted) return;
+    final sprite = _towers[cell];
     if (sprite == null) return;
 
     sprite.add(
@@ -173,39 +202,40 @@ class DoodleSpriteSlot extends PositionComponent
         EffectController(duration: 0.08, reverseDuration: 0.12),
       ),
     );
-    add(landingDust(position: dustOffset));
+    add(landingDust(position: _worldCellCenter(cell) + dustOffset));
   }
 
-  void _clearSprite() {
-    _dropGen++;
-    _shownLabel = null;
-    _sprite?.removeFromParent();
-    _sprite = null;
-    for (final puff in dustPuffs.toList()) {
-      puff.removeFromParent();
-    }
+  void _removeTower(GridPoint cell) {
+    _gens[cell] = (_gens[cell] ?? 0) + 1;
+    _shown.remove(cell);
+    _towers.remove(cell)?.removeFromParent();
   }
 }
 
-/// Falls from [DoodleSpriteSlot.dropHeight] onto the rest pose.
+/// Falls from [DoodleTowerLayer.dropHeight] onto its rest position.
 ///
 /// [MoveEffect] uses the raw frame `dt`. After the first pick, `Sprite.load`
 /// is cached and the picker rebuilds in the same frame, so that `dt` can be
 /// hundreds of milliseconds and the fall teleports. This clamps each tick.
 class _DropInSprite extends SpriteComponent {
-  _DropInSprite({required Sprite sprite, required this.onLanded})
-    : super(
-        sprite: sprite,
-        size: Vector2.all(DoodleSpriteSlot.spriteSize),
-        anchor: Anchor.center,
-        position: Vector2(
-          DoodleSpriteSlot.restOffset.x,
-          DoodleSpriteSlot.restOffset.y - DoodleSpriteSlot.dropHeight,
-        ),
-        paint: Paint()..filterQuality = FilterQuality.none,
-        priority: 100,
-      );
+  _DropInSprite({
+    required Sprite sprite,
+    required Vector2 restPosition,
+    required this.onLanded,
+  }) : _restPosition = restPosition.clone(),
+       super(
+         sprite: sprite,
+         size: Vector2.all(DoodleTowerLayer.spriteSize),
+         anchor: Anchor.center,
+         position: Vector2(
+           restPosition.x,
+           restPosition.y - DoodleTowerLayer.dropHeight,
+         ),
+         paint: Paint()..filterQuality = FilterQuality.none,
+         priority: 100,
+       );
 
+  final Vector2 _restPosition;
   final VoidCallback onLanded;
   double _elapsed = 0;
   bool _landed = false;
@@ -215,16 +245,14 @@ class _DropInSprite extends SpriteComponent {
     super.update(dt);
     if (_landed) return;
 
-    _elapsed += math.min(dt, DoodleSpriteSlot.maxStep);
-    final t = (_elapsed / DoodleSpriteSlot.dropDuration).clamp(0.0, 1.0);
-    final startY = DoodleSpriteSlot.restOffset.y - DoodleSpriteSlot.dropHeight;
-    y =
-        startY +
-        (DoodleSpriteSlot.restOffset.y - startY) * Curves.easeIn.transform(t);
+    _elapsed += math.min(dt, DoodleTowerLayer.maxStep);
+    final t = (_elapsed / DoodleTowerLayer.dropDuration).clamp(0.0, 1.0);
+    final startY = _restPosition.y - DoodleTowerLayer.dropHeight;
+    y = startY + (_restPosition.y - startY) * Curves.easeIn.transform(t);
 
     if (t >= 1) {
       _landed = true;
-      position = DoodleSpriteSlot.restOffset;
+      position = _restPosition;
       onLanded();
     }
   }

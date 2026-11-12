@@ -26,6 +26,20 @@ class MapGeometry {
     (cell.col + cell.row) * isoHalfH,
   );
 
+  /// Grid cell under a map-local point, or null when the point falls
+  /// outside the board.
+  ///
+  /// Inverse of [cellCenter]: rounding in the (col, row) space returns the
+  /// diamond cell that contains the point.
+  static GridPoint? cellAt(Vector2 mapLocal, MapLayout layout) {
+    final diagonal = mapLocal.x / isoHalfW; // col - row
+    final sum = mapLocal.y / isoHalfH; // col + row
+    final col = ((diagonal + sum) / 2).round();
+    final row = ((sum - diagonal) / 2).round();
+    if (!layout.inBounds(col, row)) return null;
+    return GridPoint(col, row);
+  }
+
   /// World-space bounding size of the whole board, tile boxes included.
   static Vector2 boardExtent(MapLayout layout) => Vector2(
     (layout.cols + layout.rows - 2) * isoHalfW + tileSize,

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:doodle_forge/game/game_session.dart';
+import 'package:doodle_forge/game/map_layout.dart';
 import 'package:doodle_forge/game/stroke_store.dart';
 import 'package:doodle_forge/recognition/quickdraw_classifier.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -77,7 +78,29 @@ void main() {
     expect(cubit.state.prediction, isNull);
   });
 
-  test('selectCandidate confirms a mapped option', () async {
+  test(
+    'selectCandidate confirms a mapped option on the selected pad',
+    () async {
+      final strokes = StrokeStore();
+      final cubit = GameSessionCubit(
+        classifier: _FakeClassifier(),
+        strokes: strokes,
+      );
+      addTearDown(cubit.close);
+      await cubit.loadModel();
+
+      _paintStroke(strokes);
+      await cubit.recognize();
+      cubit.selectCell(const GridPoint(10, 3));
+      cubit.selectCandidate(1);
+
+      expect(cubit.state.prediction?.label, 'square');
+      expect(cubit.state.placements[const GridPoint(10, 3)], 'square');
+      expect(cubit.state.candidates, hasLength(3));
+    },
+  );
+
+  test('selectCandidate without a selected pad is ignored', () async {
     final strokes = StrokeStore();
     final cubit = GameSessionCubit(
       classifier: _FakeClassifier(),
@@ -88,10 +111,33 @@ void main() {
 
     _paintStroke(strokes);
     await cubit.recognize();
-    cubit.selectCandidate(1);
+    cubit.selectCandidate(0);
 
-    expect(cubit.state.prediction?.label, 'square');
-    expect(cubit.state.candidates, hasLength(3));
+    expect(cubit.state.prediction, isNull);
+  });
+
+  test('selectCell accepts only buildable tower pads', () async {
+    final cubit = GameSessionCubit(
+      classifier: _FakeClassifier(),
+      strokes: StrokeStore(),
+    );
+    addTearDown(cubit.close);
+
+    // Path cell, ground cell and out-of-bounds cell all reject.
+    cubit.selectCell(MapLayout.v1.spawn);
+    expect(cubit.state.selectedCell, isNull);
+
+    cubit.selectCell(const GridPoint(0, 0));
+    expect(cubit.state.selectedCell, isNull);
+
+    cubit.selectCell(const GridPoint(99, 99));
+    expect(cubit.state.selectedCell, isNull);
+
+    cubit.selectCell(MapLayout.v1.towerPads.first);
+    expect(cubit.state.selectedCell, MapLayout.v1.towerPads.first);
+
+    cubit.selectCell(MapLayout.v1.towerPads.last);
+    expect(cubit.state.selectedCell, MapLayout.v1.towerPads.last);
   });
 
   test(
@@ -117,6 +163,8 @@ void main() {
       _paintStroke(strokes);
       await cubit.recognize();
 
+      cubit.selectCell(const GridPoint(10, 3));
+
       cubit.selectCandidate(-1);
       cubit.selectCandidate(99);
       cubit.selectCandidate(1);
@@ -127,7 +175,7 @@ void main() {
     },
   );
 
-  test('onStrokeStart clears candidates and selection', () async {
+  test('onStrokeStart clears candidates and the confirmed pick', () async {
     final strokes = StrokeStore();
     final cubit = GameSessionCubit(
       classifier: _FakeClassifier(),
@@ -138,6 +186,7 @@ void main() {
 
     _paintStroke(strokes);
     await cubit.recognize();
+    cubit.selectCell(const GridPoint(10, 3));
     cubit.selectCandidate(0);
     expect(cubit.state.prediction, isNotNull);
 
@@ -146,5 +195,60 @@ void main() {
     expect(cubit.state.phase, RoundPhase.ready);
     expect(cubit.state.candidates, isEmpty);
     expect(cubit.state.prediction, isNull);
+    // Towers already placed survive the new stroke.
+    expect(cubit.state.placements[const GridPoint(10, 3)], 'circle');
+    // The pad stays selected: the player picked the spot before drawing.
+    expect(cubit.state.selectedCell, const GridPoint(10, 3));
+  });
+
+  test('placements accumulate and replace only their own cell', () async {
+    final strokes = StrokeStore();
+    final cubit = GameSessionCubit(
+      classifier: _FakeClassifier(),
+      strokes: strokes,
+    );
+    addTearDown(cubit.close);
+    await cubit.loadModel();
+
+    _paintStroke(strokes);
+    await cubit.recognize();
+
+    cubit.selectCell(const GridPoint(10, 3));
+    cubit.selectCandidate(0);
+    expect(cubit.state.placements, hasLength(1));
+
+    cubit.selectCell(const GridPoint(11, 9));
+    cubit.selectCandidate(1);
+    expect(cubit.state.placements, hasLength(2));
+    expect(cubit.state.placements[const GridPoint(11, 9)], 'square');
+    expect(cubit.state.placements[const GridPoint(10, 3)], 'circle');
+
+    // Confirming on an occupied pad replaces only that pad's tower.
+    cubit.selectCell(const GridPoint(10, 3));
+    cubit.selectCandidate(2);
+    expect(cubit.state.placements, hasLength(2));
+    expect(cubit.state.placements[const GridPoint(10, 3)], 'triangle');
+    expect(cubit.state.placements[const GridPoint(11, 9)], 'square');
+  });
+
+  test('recognition keeps the selected pad and placed towers', () async {
+    final strokes = StrokeStore();
+    final cubit = GameSessionCubit(
+      classifier: _FakeClassifier(),
+      strokes: strokes,
+    );
+    addTearDown(cubit.close);
+    await cubit.loadModel();
+
+    _paintStroke(strokes);
+    await cubit.recognize();
+    cubit.selectCell(const GridPoint(10, 3));
+    cubit.selectCandidate(0);
+
+    _paintStroke(strokes);
+    await cubit.recognize();
+
+    expect(cubit.state.selectedCell, const GridPoint(10, 3));
+    expect(cubit.state.placements[const GridPoint(10, 3)], 'circle');
   });
 }
