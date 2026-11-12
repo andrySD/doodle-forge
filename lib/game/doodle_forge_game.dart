@@ -13,18 +13,33 @@ import 'doodle_sprite_map.dart';
 import 'game_session.dart';
 import 'landing_dust.dart';
 import 'map_layout.dart';
+import 'map_terrain.dart';
 
 class DoodleForgeGame extends FlameGame {
-  DoodleForgeGame({required this.sessionCubit});
+  DoodleForgeGame({
+    required this.sessionCubit,
+    this.decorationLoader,
+    this.withAmbientMotes = true,
+  });
 
   final GameSessionCubit sessionCubit;
 
+  /// Optional decoration sprite loader, forwarded to the map (tests only).
+  final DecorationSpriteLoader? decorationLoader;
+
+  /// Whether the map mounts its ambient mote layer.
+  final bool withAmbientMotes;
+
   /// The map board. Held as a field so the camera can fit to it before the
   /// component tree is mounted.
-  late final BattlefieldMap _battlefield = BattlefieldMap(layout: MapLayout.v1);
+  late final BattlefieldMap _battlefield = BattlefieldMap(
+    layout: MapLayout.v1,
+    decorationLoader: decorationLoader,
+    withAmbientMotes: withAmbientMotes,
+  );
 
   @override
-  Color backgroundColor() => const Color(0xFF1E2430);
+  Color backgroundColor() => MapTerrain.grassBase;
 
   @override
   void onGameResize(Vector2 size) {
