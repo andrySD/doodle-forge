@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:doodle_forge/game/game_session.dart';
+import 'package:doodle_forge/game/map_layout.dart';
 import 'package:doodle_forge/game/stroke_store.dart';
 import 'package:doodle_forge/recognition/quickdraw_classifier.dart';
 import 'package:doodle_forge/ui/match_screen.dart';
@@ -13,6 +14,7 @@ const _triangle = Prediction(label: 'triangle', confidence: 0.02);
 const _unmapped = Prediction(label: 'not_a_doodle', confidence: 0.40);
 
 const _threeGuesses = [_circle, _square, _triangle];
+const _pad = GridPoint(10, 3);
 
 /// Stub classifier so widget tests never load TFLite.
 class _FakeClassifier implements QuickDrawClassifier {
@@ -74,6 +76,7 @@ void main() {
     expect(find.text('Forge'), findsNothing);
     expect(find.byKey(const Key('match_hud_hint')), findsNothing);
     expect(find.byKey(const Key('match_prediction_picker')), findsNothing);
+    expect(find.byKey(const Key('match_place_hint')), findsOneWidget);
   });
 
   testWidgets('tablet landscape renders top-3 prediction picker', (
@@ -107,6 +110,7 @@ void main() {
       initial: const GameSessionState(
         phase: RoundPhase.result,
         candidates: _threeGuesses,
+        selectedCell: _pad,
       ),
     );
     addTearDown(cubit.close);
@@ -125,6 +129,7 @@ void main() {
       initial: const GameSessionState(
         phase: RoundPhase.result,
         candidates: [_circle, _unmapped, _triangle],
+        selectedCell: _pad,
       ),
     );
     addTearDown(cubit.close);
@@ -158,6 +163,49 @@ void main() {
     expect(mapRect.top, 0);
     expect(mapRect.bottom, 800);
     expect(mapRect.right, 1280 - 360);
+  });
+
+  testWidgets('picker waits for a pad before confirming', (tester) async {
+    final cubit = _SeededSessionCubit(
+      initial: const GameSessionState(
+        phase: RoundPhase.result,
+        candidates: _threeGuesses,
+      ),
+    );
+    addTearDown(cubit.close);
+
+    await pumpMatch(tester, surface: const Size(1280, 800), cubit: cubit);
+
+    expect(find.byKey(const Key('match_place_hint')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const Key('match_picker_option_0')));
+    await tester.pump();
+    expect(cubit.state.prediction, isNull);
+  });
+
+  testWidgets('selecting a pad hides the hint and enables the picker', (
+    tester,
+  ) async {
+    final cubit = _SeededSessionCubit(
+      initial: const GameSessionState(
+        phase: RoundPhase.result,
+        candidates: _threeGuesses,
+      ),
+    );
+    addTearDown(cubit.close);
+
+    await pumpMatch(tester, surface: const Size(1280, 800), cubit: cubit);
+    expect(find.byKey(const Key('match_place_hint')), findsOneWidget);
+
+    cubit.selectCell(_pad);
+    await tester.pump();
+
+    expect(find.byKey(const Key('match_place_hint')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('match_picker_option_0')));
+    await tester.pump();
+    expect(cubit.state.prediction?.label, 'circle');
   });
 
   testWidgets('new stroke dismisses the picker', (tester) async {

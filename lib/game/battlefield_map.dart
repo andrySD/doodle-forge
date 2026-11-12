@@ -1,9 +1,17 @@
+import 'dart:math' as math;
+
 import 'package:flame/components.dart';
+import 'package:flame/effects.dart';
+import 'package:flame/events.dart';
+import 'package:flame_bloc/flame_bloc.dart';
+import 'package:flutter/animation.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
 import '../gen/assets.gen.dart';
 import 'ambient_motes.dart';
 import 'doodle_forge_game.dart';
+import 'game_session.dart';
 import 'map_decoration.dart';
 import 'map_geometry.dart';
 import 'map_layout.dart';
@@ -20,9 +28,16 @@ const int terrainPriority = -1000;
 
 /// Draw priority of the ambient mote layer among the map's children.
 ///
-/// Above every decoration, still below `DoodleSpriteSlot` (priority 100)
+/// Above every decoration, still below `DoodleTowerLayer` (priority 100)
 /// because the whole map subtree draws under it.
 const int ambientMotePriority = 90;
+
+/// Draw priority of the selected-pad ring among the map's children.
+///
+/// Above the pad accent, scenery and motes so the player always sees the
+/// chosen drop spot; still under the tower slot, which draws on top of the
+/// whole map.
+const int selectionRingPriority = 95;
 
 /// Vertical offset from the cell center to a decoration's feet, in world
 /// units: a partial tile down, so sprites stand on the ground instead of
@@ -42,10 +57,14 @@ enum MapAccentKind { spawn, base, towerPad }
 /// sprites on the spawn and base endpoints, deterministic environmental
 /// decoration across the field, and subtle ambient motes.
 ///
-/// Gameplay truth stays in `GameSessionCubit`: nothing here feeds back
-/// into session state.
+/// Also the touch surface for placing towers: a tap on a buildable pad asks
+/// the session cubit to select that cell. Gameplay truth stays in
+/// `GameSessionCubit`: nothing here decides placement on its own.
 class BattlefieldMap extends PositionComponent
-    with HasGameReference<DoodleForgeGame> {
+    with
+        HasGameReference<DoodleForgeGame>,
+        FlameBlocListenable<GameSessionCubit, GameSessionState>,
+        TapCallbacks {
   BattlefieldMap({
     required this.layout,
     MapDecorationLayout? decorationLayout,
@@ -89,6 +108,9 @@ class BattlefieldMap extends PositionComponent
   final List<MapDecorationComponent> _decorations = [];
   MapTerrain? _terrain;
   AmbientMotes? _ambientMotes;
+  Sprite? _selectionRing;
+  GridPoint? _selectionCell;
+  MapSelectionComponent? _selection;
   bool _ready = false;
 
   /// Accent rings marking entry, exit and tower pads.
@@ -106,11 +128,21 @@ class BattlefieldMap extends PositionComponent
   /// Ambient floating motes, or null when disabled or not loaded yet.
   AmbientMotes? get ambientMotes => _ambientMotes;
 
+  /// Gold ring on the pad the player selected, or null when none is selected.
+  MapSelectionComponent? get selection => _selection;
+
   /// Whether every layer is mounted.
   bool get isReady => _ready;
 
   /// Iso screen position (map-local space) of a cell's center.
   Vector2 cellCenter(GridPoint cell) => MapGeometry.cellCenter(cell);
+
+  /// World-space position of a cell's center.
+  ///
+  /// The map is offset so the board sits under the viewport origin; anything
+  /// outside this component's subtree (the tower slot) must use this.
+  Vector2 worldCellCenter(GridPoint cell) =>
+      Vector2(position.x + cellCenter(cell).x, position.y + cellCenter(cell).y);
 
   /// World-space bounding size of the whole board.
   Vector2 boardExtent() => MapGeometry.boardExtent(layout);
@@ -120,6 +152,25 @@ class BattlefieldMap extends PositionComponent
 
   /// Map-local center of the board.
   Vector2 boardCenterLocal() => MapGeometry.boardCenter(layout);
+
+  /// Resolves a tap in map-local coordinates to a buildable pad and asks the
+  /// session to select it.
+  ///
+  /// Exposed so tests can exercise the hit test without synthesizing Flame
+  /// pointer events; [onTapDown] delegates here.
+  @visibleForTesting
+  void selectCellAt(Vector2 mapLocal) {
+    final cell = MapGeometry.cellAt(mapLocal, layout);
+    if (cell == null) return;
+    game.sessionCubit.selectCell(cell);
+  }
+
+  @override
+  bool containsLocalPoint(Vector2 point) =>
+      boardRect().inflate(tileSize * 0.5).contains(Offset(point.x, point.y));
+
+  @override
+  void onTapDown(TapDownEvent event) => selectCellAt(event.localPosition);
 
   /// Map-local rectangle covered by the grass field.
   Rect terrainRect() {
@@ -151,10 +202,12 @@ class BattlefieldMap extends PositionComponent
       Sprite.load(Assets.sprites.spawnSquare.path, images: game.images),
       Sprite.load(Assets.sprites.towerSquareTopA.path, images: game.images),
       Sprite.load(Assets.sprites.selectionB.path, images: game.images),
+      Sprite.load(Assets.sprites.selectionA.path, images: game.images),
     ]);
     final decorationSprites = _loadDecorationSprites();
     final sprites = await baseSprites;
     final ring = sprites[2];
+    _selectionRing = sprites[3];
 
     // Continuous grass field + dirt path first: everything else draws on
     // top, and no per-cell tile is ever rendered.
@@ -218,7 +271,73 @@ class BattlefieldMap extends PositionComponent
     // Center the board under the viewport origin.
     final center = MapGeometry.boardCenter(layout);
     position = Vector2(-center.x, -center.y);
+    _syncPadAttention();
+    _syncSelectionMarker();
     _ready = true;
+  }
+
+  @override
+  bool listenWhen(GameSessionState previousState, GameSessionState newState) =>
+      previousState.selectedCell != newState.selectedCell;
+
+  @override
+  void onInitialState(GameSessionState state) =>
+      _applySelection(state.selectedCell);
+
+  @override
+  void onNewState(GameSessionState state) =>
+      _applySelection(state.selectedCell);
+
+  void _applySelection(GridPoint? cell) {
+    if (_selectionCell == cell) return;
+    _selectionCell = cell;
+    _syncPadAttention();
+    _syncSelectionMarker();
+  }
+
+  /// While no destination is picked, the three tower pads breathe so the
+  /// player sees where a defense can go. Once one is picked they calm down
+  /// and the gold selection ring takes over.
+  void _syncPadAttention() {
+    final idle = _selectionCell == null;
+    for (final pad in _accents) {
+      if (pad.kind != MapAccentKind.towerPad) continue;
+      pad.attention = idle;
+    }
+  }
+
+  /// Keeps the gold ring on [_selectionCell], adding or moving it as needed.
+  void _syncSelectionMarker() {
+    final marker = _selection;
+    if (marker != null && marker.cell != _selectionCell) {
+      marker.removeFromParent();
+      _selection = null;
+    }
+
+    final sprite = _selectionRing;
+    final cell = _selectionCell;
+    if (cell == null || sprite == null || _selection != null) return;
+
+    final selectionRing = MapSelectionComponent(
+      cell: cell,
+      sprite: sprite,
+      position: cellCenter(cell),
+    );
+    _selection = selectionRing;
+    add(selectionRing);
+    // Breathing pulse: the player must spot exactly where the defense will
+    // land, even on a small phone map.
+    selectionRing.add(
+      ScaleEffect.to(
+        Vector2.all(1.18),
+        EffectController(
+          duration: 0.75,
+          alternate: true,
+          infinite: true,
+          curve: Curves.easeInOut,
+        ),
+      ),
+    );
   }
 
   /// Loads one sprite per decoration kind, concurrently and fail-safe.
@@ -354,6 +473,55 @@ class MapAccentComponent extends SpriteComponent {
   ///
   /// Named [ringTint] because [HasPaint] already declares a `tint` method.
   final Color ringTint;
+
+  /// Whether this marker breathes to invite the player's attention.
+  ///
+  /// Only the tower pads turn it on while no destination is selected.
+  bool attention = false;
+
+  /// Peak extra scale of the breathing pulse.
+  static const double _attentionAmplitude = 0.14;
+
+  /// Seconds per full breath.
+  static const double _attentionPeriod = 1.8;
+
+  double _attentionTime = 0;
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    if (!attention) {
+      if (scale.x != 1 || scale.y != 1) {
+        scale = Vector2.all(1);
+      }
+      return;
+    }
+    _attentionTime += dt;
+    final phase =
+        0.5 - 0.5 * math.cos(_attentionTime / _attentionPeriod * 2 * math.pi);
+    scale = Vector2.all(1 + _attentionAmplitude * phase);
+  }
+}
+
+/// Gold ring marking the pad the player picked as the next tower spot.
+class MapSelectionComponent extends SpriteComponent {
+  MapSelectionComponent({
+    required this.cell,
+    required Sprite sprite,
+    required Vector2 position,
+  }) : super(
+         sprite: sprite,
+         // A little larger than the tile so the highlight reads as a marker
+         // instead of blending into the pad accent underneath.
+         size: Vector2.all(BattlefieldMap.tileSize * 1.15),
+         anchor: Anchor.center,
+         position: position,
+         priority: selectionRingPriority,
+         paint: Paint()..filterQuality = FilterQuality.none,
+       );
+
+  /// Grid coordinates of the selected cell.
+  final GridPoint cell;
 }
 
 /// Environmental decoration standing on the grass.

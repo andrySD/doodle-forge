@@ -6,11 +6,13 @@ import 'package:doodle_forge/game/battlefield_map.dart';
 import 'package:doodle_forge/game/doodle_forge_game.dart';
 import 'package:doodle_forge/game/game_session.dart';
 import 'package:doodle_forge/game/map_decoration.dart';
+import 'package:doodle_forge/game/map_geometry.dart';
 import 'package:doodle_forge/game/map_layout.dart';
 import 'package:doodle_forge/game/stroke_store.dart';
 import 'package:doodle_forge/gen/assets.gen.dart';
 import 'package:doodle_forge/recognition/quickdraw_classifier.dart';
-import 'package:flame/components.dart' show Anchor, SpriteComponent;
+import 'package:flame/components.dart' show Anchor, SpriteComponent, Vector2;
+import 'package:flame/effects.dart' show ScaleEffect;
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -153,6 +155,116 @@ void main() {
     for (final accent in padAccents) {
       expect(accent.ringTint, BattlefieldMap.towerPadTint);
     }
+  });
+
+  testWidgets('tower pads breathe until a spot is picked', (tester) async {
+    final (game, map) = await pumpGame(tester);
+    final pads = map.accents
+        .where((a) => a.kind == MapAccentKind.towerPad)
+        .toList();
+    expect(pads, hasLength(3));
+    expect(pads.every((p) => p.attention), isTrue);
+
+    game.update(0.45);
+    for (final pad in pads) {
+      expect(pad.scale.x, greaterThan(1.02));
+    }
+
+    map.selectCellAt(map.cellCenter(const GridPoint(10, 3)));
+    game.update(0);
+    await tester.pump();
+
+    // Once a spot is picked the pads calm down; the gold ring marks the
+    // chosen one instead.
+    for (final pad in pads) {
+      expect(pad.attention, isFalse);
+      game.update(0.45);
+      expect(pad.scale.x, 1);
+      expect(pad.scale.y, 1);
+    }
+  });
+
+  testWidgets('tapping a tower pad selects it and mounts the ring', (
+    tester,
+  ) async {
+    final (game, map) = await pumpGame(tester);
+    const pad = GridPoint(10, 3);
+
+    map.selectCellAt(map.cellCenter(pad));
+    game.update(0);
+    await tester.pump();
+
+    expect(game.sessionCubit.state.selectedCell, pad);
+    expect(map.selection, isNotNull);
+    expect(map.selection!.cell, pad);
+    expect(map.selection!.position.x, closeTo(map.cellCenter(pad).x, 1e-4));
+    expect(map.selection!.position.y, closeTo(map.cellCenter(pad).y, 1e-4));
+    expect(
+      map.selection!.priority,
+      greaterThan(map.accents.firstWhere((a) => a.cell == pad).priority),
+    );
+    // The marker breathes so the player cannot miss the chosen spot.
+    expect(map.selection!.children.whereType<ScaleEffect>(), isNotEmpty);
+    expect(map.selection!.size.x, greaterThan(BattlefieldMap.tileSize));
+  });
+
+  testWidgets('taps on path, ground or off-board cells reject the placement', (
+    tester,
+  ) async {
+    final (game, map) = await pumpGame(tester);
+
+    map.selectCellAt(map.cellCenter(layout.spawn));
+    map.selectCellAt(map.cellCenter(const GridPoint(0, 0)));
+    map.selectCellAt(Vector2(-5000, -5000));
+    game.update(0);
+    await tester.pump();
+
+    expect(game.sessionCubit.state.selectedCell, isNull);
+    expect(map.selection, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('selection ring moves to the newly tapped pad', (tester) async {
+    final (game, map) = await pumpGame(tester);
+
+    map.selectCellAt(map.cellCenter(const GridPoint(10, 3)));
+    game.update(0);
+    await tester.pump();
+    final first = map.selection;
+    expect(first, isNotNull);
+
+    map.selectCellAt(map.cellCenter(const GridPoint(5, 7)));
+    game.update(0);
+    await tester.pump();
+
+    expect(map.selection, isNotNull);
+    expect(map.selection!.cell, const GridPoint(5, 7));
+    expect(map.selection, isNot(same(first)));
+    expect(map.children.whereType<MapSelectionComponent>(), hasLength(1));
+  });
+
+  testWidgets('a real tap on a pad selects it', (tester) async {
+    final (game, map) = await pumpGame(tester);
+    const pad = GridPoint(10, 3);
+
+    final canvasPoint = game.camera.localToGlobal(map.worldCellCenter(pad));
+    await tester.tapAt(Offset(canvasPoint.x, canvasPoint.y));
+    // Drain the multi-tap countdown timer created by the gesture detector.
+    await tester.pump(const Duration(milliseconds: 400));
+    game.update(0);
+    await tester.pump();
+
+    expect(game.sessionCubit.state.selectedCell, pad);
+  });
+
+  test('cellAt maps every cell center back to its cell', () {
+    for (var row = 0; row < layout.rows; row++) {
+      for (var col = 0; col < layout.cols; col++) {
+        final cell = GridPoint(col, row);
+        expect(MapGeometry.cellAt(MapGeometry.cellCenter(cell), layout), cell);
+      }
+    }
+    expect(MapGeometry.cellAt(Vector2(-5000, -5000), layout), isNull);
   });
 
   testWidgets('entry decor has a green accent and base a yellow one', (

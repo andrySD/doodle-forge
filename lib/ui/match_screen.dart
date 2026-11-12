@@ -158,7 +158,9 @@ class _DrawingPanel extends StatelessWidget {
               },
             ),
           ),
-          SizedBox(height: 108, child: _PredictionPicker(state: state)),
+          // Room for the placement hint plus the top-3 row, even when the
+          // hint wraps on narrow panels or large text scales.
+          SizedBox(height: 124, child: _PredictionPicker(state: state)),
         ],
       ),
     );
@@ -174,23 +176,61 @@ class _PredictionPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (state.phase != RoundPhase.result || state.candidates.isEmpty) {
-      return const SizedBox.shrink();
+      if (state.phase == RoundPhase.loading || state.selectedCell != null) {
+        return const SizedBox.shrink();
+      }
+      return const _PlacementHint();
     }
 
-    return Row(
+    final needsPad = state.selectedCell == null;
+
+    return Column(
       key: const Key('match_prediction_picker'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        for (var i = 0; i < state.candidates.length; i++) ...[
-          if (i > 0) const SizedBox(width: 6),
-          Expanded(
-            child: _PredictionOption(
-              index: i,
-              prediction: state.candidates[i],
-              selected: state.prediction?.label == state.candidates[i].label,
-            ),
-          ),
-        ],
+        if (needsPad) ...[const _PlacementHint(), const SizedBox(height: 6)],
+        Row(
+          children: [
+            for (var i = 0; i < state.candidates.length; i++) ...[
+              if (i > 0) const SizedBox(width: 6),
+              Expanded(
+                child: _PredictionOption(
+                  index: i,
+                  prediction: state.candidates[i],
+                  selected:
+                      state.prediction?.label == state.candidates[i].label,
+                  enabled: !needsPad,
+                ),
+              ),
+            ],
+          ],
+        ),
       ],
+    );
+  }
+}
+
+/// Prompts the player to pick the destination pad before confirming a tower.
+///
+/// The player selects the spot first; without it there is nowhere to drop
+/// the confirmed sprite.
+class _PlacementHint extends StatelessWidget {
+  const _PlacementHint();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Text(
+        'Select where to place a defense',
+        key: Key('match_place_hint'),
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: MatchPalette.textMuted,
+          fontSize: 11,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
     );
   }
 }
@@ -200,27 +240,32 @@ class _PredictionOption extends StatelessWidget {
     required this.index,
     required this.prediction,
     required this.selected,
+    required this.enabled,
   });
 
   final int index;
   final Prediction prediction;
   final bool selected;
 
+  /// Whether a destination pad has been selected.
+  final bool enabled;
+
   @override
   Widget build(BuildContext context) {
     final entry = spriteEntryForLabel(prediction.label);
     final mapped = entry != null;
+    final tappable = mapped && enabled;
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
         key: Key('match_picker_option_$index'),
-        onTap: mapped
+        onTap: tappable
             ? () => context.read<GameSessionCubit>().selectCandidate(index)
             : null,
         borderRadius: BorderRadius.circular(10),
         child: Opacity(
-          opacity: mapped ? 1 : 0.45,
+          opacity: tappable ? 1 : (mapped ? 0.55 : 0.45),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
