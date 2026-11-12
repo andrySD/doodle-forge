@@ -14,9 +14,29 @@ import 'package:flutter/widgets.dart';
 class $AssetsSpritesGen {
   const $AssetsSpritesGen();
 
+  /// File path: assets/sprites/detail-crystal-large.png
+  AssetGenImage get detailCrystalLarge =>
+      const AssetGenImage('assets/sprites/detail-crystal-large.png');
+
   /// File path: assets/sprites/detail-crystal.png
   AssetGenImage get detailCrystal =>
       const AssetGenImage('assets/sprites/detail-crystal.png');
+
+  /// File path: assets/sprites/detail-rocks-large.png
+  AssetGenImage get detailRocksLarge =>
+      const AssetGenImage('assets/sprites/detail-rocks-large.png');
+
+  /// File path: assets/sprites/detail-rocks.png
+  AssetGenImage get detailRocks =>
+      const AssetGenImage('assets/sprites/detail-rocks.png');
+
+  /// File path: assets/sprites/detail-tree-large.png
+  AssetGenImage get detailTreeLarge =>
+      const AssetGenImage('assets/sprites/detail-tree-large.png');
+
+  /// File path: assets/sprites/detail-tree.png
+  AssetGenImage get detailTree =>
+      const AssetGenImage('assets/sprites/detail-tree.png');
 
   /// File path: assets/sprites/enemy-ufo-a-weapon.png
   AssetGenImage get enemyUfoAWeapon =>
@@ -116,7 +136,12 @@ class $AssetsSpritesGen {
 
   /// List of all assets
   List<AssetGenImage> get values => [
+    detailCrystalLarge,
     detailCrystal,
+    detailRocksLarge,
+    detailRocks,
+    detailTreeLarge,
+    detailTree,
     enemyUfoAWeapon,
     enemyUfoA,
     enemyUfoB,

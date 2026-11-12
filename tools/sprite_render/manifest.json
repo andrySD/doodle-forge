@@ -2,6 +2,11 @@
   "size": 256,
   "models": [
     "detail-crystal",
+    "detail-crystal-large",
+    "detail-rocks",
+    "detail-rocks-large",
+    "detail-tree",
+    "detail-tree-large",
     "enemy-ufo-a",
     "enemy-ufo-a-weapon",
     "enemy-ufo-b",

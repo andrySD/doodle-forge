@@ -1,13 +1,16 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:doodle_forge/game/ambient_motes.dart';
 import 'package:doodle_forge/game/battlefield_map.dart';
 import 'package:doodle_forge/game/doodle_forge_game.dart';
 import 'package:doodle_forge/game/game_session.dart';
+import 'package:doodle_forge/game/map_decoration.dart';
 import 'package:doodle_forge/game/map_layout.dart';
 import 'package:doodle_forge/game/stroke_store.dart';
 import 'package:doodle_forge/gen/assets.gen.dart';
 import 'package:doodle_forge/recognition/quickdraw_classifier.dart';
+import 'package:flame/components.dart' show Anchor, SpriteComponent;
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,6 +53,8 @@ void main() {
   Future<(DoodleForgeGame, BattlefieldMap)> pumpGame(
     WidgetTester tester, {
     Size surface = const Size(800, 400),
+    DecorationSpriteLoader? decorationLoader,
+    bool withAmbientMotes = true,
   }) async {
     await tester.binding.setSurfaceSize(surface);
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -57,7 +62,11 @@ void main() {
     final cubit = _SeededSessionCubit();
     addTearDown(cubit.close);
 
-    final game = DoodleForgeGame(sessionCubit: cubit);
+    final game = DoodleForgeGame(
+      sessionCubit: cubit,
+      decorationLoader: decorationLoader,
+      withAmbientMotes: withAmbientMotes,
+    );
     await tester.pumpWidget(MaterialApp(home: GameWidget(game: game)));
     await tester.pump();
     // Sprite.load uses real async; the widget tester clock is fake.
@@ -74,10 +83,7 @@ void main() {
       for (var i = 0; i < 40; i++) {
         game.update(0);
         final candidate = _mapOf(game);
-        if (candidate != null &&
-            candidate.tiles.isNotEmpty &&
-            candidate.accents.length == 5 &&
-            candidate.decorTiles.length == 2) {
+        if (candidate != null && candidate.isReady) {
           map = candidate;
           return;
         }
@@ -90,57 +96,49 @@ void main() {
     return (game, map!);
   }
 
-  testWidgets('map renders one tile per v1 cell', (tester) async {
+  testWidgets('map mounts a continuous grid-free terrain', (tester) async {
     final (_, map) = await pumpGame(tester);
 
-    expect(map.tiles, hasLength(195));
+    final terrain = map.terrain;
+    expect(terrain, isNotNull);
+    expect(terrain!.layout, same(layout));
+    expect(terrain.fieldRect.width, greaterThan(5000));
+    expect(terrain.fieldRect.contains(map.boardRect().center), isTrue);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('thirty-six tiles are path, three pads, rest ground', (
+  testWidgets('terrain covers the visible game panel at any aspect ratio', (
     tester,
   ) async {
-    final (_, map) = await pumpGame(tester);
+    for (final surface in const [Size(500, 800), Size(1100, 900)]) {
+      final (game, map) = await pumpGame(tester, surface: surface);
 
-    expect(map.tiles.where((t) => t.type == MapCellType.path), hasLength(36));
-    expect(
-      map.tiles.where((t) => t.type == MapCellType.towerPad),
-      hasLength(3),
-    );
-    expect(
-      map.tiles.where((t) => t.type == MapCellType.ground),
-      hasLength(156),
-    );
+      final zoom = game.camera.viewfinder.zoom;
+      expect(zoom, greaterThan(0));
+      final visible = Rect.fromCenter(
+        center: Offset(map.boardCenterLocal().x, map.boardCenterLocal().y),
+        width: game.canvasSize.x / zoom,
+        height: game.canvasSize.y / zoom,
+      );
+      final terrain = map.terrainRect();
+
+      expect(terrain.left, lessThanOrEqualTo(visible.left));
+      expect(terrain.top, lessThanOrEqualTo(visible.top));
+      expect(terrain.right, greaterThanOrEqualTo(visible.right));
+      expect(terrain.bottom, greaterThanOrEqualTo(visible.bottom));
+    }
   });
 
-  testWidgets('path, pad and ground tiles are visually distinct', (
-    tester,
-  ) async {
+  testWidgets('no ground tile sprites are mounted', (tester) async {
     final (_, map) = await pumpGame(tester);
 
-    final pathTile = map.tiles.firstWhere((t) => t.type == MapCellType.path);
-    final padTile = map.tiles.firstWhere((t) => t.type == MapCellType.towerPad);
-    final groundTile = map.tiles.firstWhere(
-      (t) => t.type == MapCellType.ground,
-    );
-
-    expect(pathTile.tileTint, BattlefieldMap.pathTint);
-    expect(padTile.tileTint, BattlefieldMap.towerPadTint);
-    expect(groundTile.tileTint, BattlefieldMap.groundTint);
+    final sprites = map.children.whereType<SpriteComponent>().toList();
     expect(
-      {pathTile.tileTint, padTile.tileTint, groundTile.tileTint},
-      hasLength(3),
-      reason: 'all three cell tints must differ',
-    );
-    expect(
-      padTile.paint.colorFilter,
-      isNot(pathTile.paint.colorFilter),
-      reason: 'pad tiles must paint differently from path tiles',
-    );
-    expect(
-      padTile.paint.colorFilter,
-      isNot(groundTile.paint.colorFilter),
-      reason: 'pad tiles must paint differently from ground tiles',
+      sprites,
+      hasLength(
+        map.accents.length + map.decorTiles.length + map.decorations.length,
+      ),
+      reason: 'only accents, endpoint decor and scenery may be sprites',
     );
   });
 
@@ -194,12 +192,9 @@ void main() {
   testWidgets('cellCenter matches the spawn tile position', (tester) async {
     final (_, map) = await pumpGame(tester);
 
-    final spawnTile = map.tiles.firstWhere((t) => t.cell == layout.spawn);
     final spawnDecor = map.decorTiles.firstWhere(
       (t) => t.kind == MapDecorKind.spawn,
     );
-
-    expect(map.cellCenter(layout.spawn), spawnTile.position);
     expect(map.cellCenter(layout.spawn), spawnDecor.position);
 
     final baseCenter = map.cellCenter(layout.base);
@@ -217,6 +212,270 @@ void main() {
         (layout.base.col + layout.base.row) * BattlefieldMap.isoHalfH,
         1e-4,
       ),
+    );
+  });
+
+  testWidgets('decoration is deterministic across mounts', (tester) async {
+    final (_, first) = await pumpGame(tester);
+    final (_, second) = await pumpGame(tester);
+
+    List<String> signature(BattlefieldMap map) => [
+      for (final decoration in map.decorations)
+        '${decoration.spot.kind.name}@${decoration.spot.cell}:'
+            '${decoration.priority}:'
+            '${decoration.position.x},${decoration.position.y}',
+    ];
+
+    expect(first.decorations, isNotEmpty);
+    expect(signature(first), signature(second));
+  });
+
+  testWidgets('decoration on board cells avoids gameplay cells', (
+    tester,
+  ) async {
+    final (_, map) = await pumpGame(tester);
+
+    final blocked = {...layout.pathCells, ...layout.towerPads};
+    bool adjacentToBlocked(GridPoint cell) {
+      for (var dc = -1; dc <= 1; dc++) {
+        for (var dr = -1; dr <= 1; dr++) {
+          if (blocked.contains(GridPoint(cell.col + dc, cell.row + dr))) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    final onBoard = map.decorations.where(
+      (d) => layout.inBounds(d.spot.cell.col, d.spot.cell.row),
+    );
+    expect(onBoard, isNotEmpty);
+
+    for (final decoration in onBoard) {
+      final cell = decoration.spot.cell;
+      expect(
+        layout.cellTypeAt(cell.col, cell.row),
+        MapCellType.ground,
+        reason: '$cell must be plain ground',
+      );
+      expect(
+        adjacentToBlocked(cell),
+        isFalse,
+        reason: '$cell must be at least one cell away from path/pads',
+      );
+      expect(cell, isNot(layout.spawn));
+      expect(cell, isNot(layout.base));
+    }
+  });
+
+  testWidgets('decoration covers the board rim and the outer grass', (
+    tester,
+  ) async {
+    final (_, map) = await pumpGame(tester);
+
+    final onBoard = map.decorations.where(
+      (d) => layout.inBounds(d.spot.cell.col, d.spot.cell.row),
+    );
+    final offBoard = map.decorations.where(
+      (d) => !layout.inBounds(d.spot.cell.col, d.spot.cell.row),
+    );
+
+    expect(onBoard.length, greaterThan(20));
+    expect(offBoard.length, greaterThanOrEqualTo(50));
+  });
+
+  testWidgets('trees are plentiful and range from saplings to big stands', (
+    tester,
+  ) async {
+    final (_, map) = await pumpGame(tester);
+
+    final treeSizes = [
+      for (final decoration in map.decorations)
+        if (decoration.spot.kind == MapDecorationKind.tree ||
+            decoration.spot.kind == MapDecorationKind.treeCluster)
+          decoration.size.x,
+    ]..sort();
+
+    expect(treeSizes.length, greaterThanOrEqualTo(60));
+    // Small saplings and clearly larger stands must both exist.
+    expect(treeSizes.first, lessThan(BattlefieldMap.tileSize * 1.1));
+    expect(treeSizes.last, greaterThan(BattlefieldMap.tileSize * 1.7));
+    expect(treeSizes.last / treeSizes.first, greaterThan(1.6));
+  });
+
+  testWidgets('trees spread across the board and the outer grass', (
+    tester,
+  ) async {
+    final (_, map) = await pumpGame(tester);
+
+    final treeCells = {
+      for (final decoration in map.decorations)
+        if (decoration.spot.kind == MapDecorationKind.tree ||
+            decoration.spot.kind == MapDecorationKind.treeCluster)
+          decoration.spot.cell,
+    };
+    final onBoard = treeCells
+        .where((cell) => layout.inBounds(cell.col, cell.row))
+        .length;
+    final offBoard = treeCells.length - onBoard;
+
+    expect(onBoard, greaterThanOrEqualTo(15));
+    expect(offBoard, greaterThanOrEqualTo(40));
+  });
+
+  testWidgets('decoration draw priority follows its cell', (tester) async {
+    final (_, map) = await pumpGame(tester);
+
+    expect(map.decorations, hasLength(map.decorationLayout.spots.length));
+    for (final decoration in map.decorations) {
+      final cell = decoration.spot.cell;
+      expect(decoration.priority, cell.row + cell.col);
+    }
+  });
+
+  testWidgets('decoration anchors at its cell feet with the kind size', (
+    tester,
+  ) async {
+    final (_, map) = await pumpGame(tester);
+
+    for (final decoration in map.decorations) {
+      final spot = decoration.spot;
+      final center = map.cellCenter(spot.cell);
+      expect(decoration.anchor, Anchor.bottomCenter);
+      expect(
+        decoration.position.x,
+        closeTo(center.x + spot.offset.dx * BattlefieldMap.tileSize, 1e-4),
+      );
+      expect(
+        decoration.position.y,
+        closeTo(
+          center.y +
+              spot.offset.dy * BattlefieldMap.tileSize +
+              decorationFootOffset,
+          1e-4,
+        ),
+      );
+      expect(
+        decoration.size.x,
+        closeTo(
+          BattlefieldMap.tileSize * spot.kind.boxScale * spot.scale,
+          1e-4,
+        ),
+      );
+      expect(decoration.size.y, decoration.size.x);
+    }
+  });
+
+  testWidgets('decoration sprites resolve to the rendered assets', (
+    tester,
+  ) async {
+    final (game, map) = await pumpGame(tester);
+
+    final kinds = {for (final d in map.decorations) d.spot.kind};
+    expect(kinds, MapDecorationKind.values.toSet());
+    for (final kind in kinds) {
+      expect(
+        game.images.fromCache(kind.assetPath),
+        isNotNull,
+        reason: '${kind.name} sprite must be in the image cache',
+      );
+    }
+  });
+
+  testWidgets('missing decoration sprites fail safely', (tester) async {
+    final (_, map) = await pumpGame(
+      tester,
+      decorationLoader: (_) async => throw Exception('missing decoration'),
+    );
+
+    expect(map.terrain, isNotNull);
+    expect(map.accents, hasLength(5));
+    expect(map.decorTiles, hasLength(2));
+    expect(map.decorations, isEmpty);
+    expect(map.ambientMotes, isNotNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ambient motes are bounded, deterministic and above scenery', (
+    tester,
+  ) async {
+    final (_, map) = await pumpGame(tester);
+
+    final motes = map.ambientMotes;
+    expect(motes, isNotNull);
+    expect(motes!.moteCount, ambientMoteCount);
+    expect(motes.seed, ambientMoteSeed);
+
+    final area = motes.area;
+    expect(area.width, greaterThan(map.boardRect().width));
+    expect(area.height, greaterThan(map.boardRect().height));
+    for (final position in motes.positions) {
+      expect(
+        area.inflate(0.001).contains(position),
+        isTrue,
+        reason: '$position must stay inside the mote area $area',
+      );
+    }
+    // Floating particles reach the grass beyond the board, not only cells.
+    expect(
+      motes.positions.any((position) => !map.boardRect().contains(position)),
+      isTrue,
+    );
+    expect(motes.priority, ambientMotePriority);
+    expect(
+      motes.priority,
+      greaterThan(map.decorations.map((d) => d.priority).reduce(math.max)),
+    );
+  });
+
+  testWidgets('ambient motes drift inside the mote area', (tester) async {
+    final (_, map) = await pumpGame(tester);
+
+    final motes = map.ambientMotes!;
+    final area = motes.area;
+    final before = motes.positions;
+
+    motes.update(1.5);
+
+    final after = motes.positions;
+    expect(after, isNot(before));
+    for (final position in after) {
+      expect(area.inflate(0.001).contains(position), isTrue);
+    }
+  });
+
+  testWidgets('ambient motes vary in size', (tester) async {
+    final (_, map) = await pumpGame(tester);
+
+    final radii = map.ambientMotes!.radii..sort();
+    expect(radii.length, ambientMoteCount);
+    expect(radii.first, lessThan(1.6));
+    expect(radii.last, greaterThan(2.6));
+    expect(radii.last / radii.first, greaterThan(2));
+  });
+
+  testWidgets('ambient motes stop when the map is removed', (tester) async {
+    final (game, map) = await pumpGame(tester);
+
+    final motes = map.ambientMotes!;
+    expect(motes.parent, same(map));
+
+    map.removeFromParent();
+    game.update(0);
+
+    expect(game.world.descendants().whereType<AmbientMotes>(), isEmpty);
+  });
+
+  test('mote field is seeded, not random', () {
+    final area = const Rect.fromLTWH(-100, -50, 300, 400);
+    final first = AmbientMotes(area: area);
+    final second = AmbientMotes(area: area);
+
+    expect(first.positions, second.positions);
+    expect(
+      AmbientMotes(area: area, seed: ambientMoteSeed + 1).positions,
+      isNot(first.positions),
     );
   });
 

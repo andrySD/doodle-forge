@@ -2,8 +2,32 @@ import 'package:flame/components.dart';
 import 'package:flutter/painting.dart';
 
 import '../gen/assets.gen.dart';
+import 'ambient_motes.dart';
 import 'doodle_forge_game.dart';
+import 'map_decoration.dart';
+import 'map_geometry.dart';
 import 'map_layout.dart';
+import 'map_terrain.dart';
+
+/// Loads one decoration sprite by asset path.
+///
+/// Injectable so tests can prove the map still loads when decoration
+/// assets are missing.
+typedef DecorationSpriteLoader = Future<Sprite> Function(String assetPath);
+
+/// Draw priority of the continuous terrain, behind every map child.
+const int terrainPriority = -1000;
+
+/// Draw priority of the ambient mote layer among the map's children.
+///
+/// Above every decoration, still below `DoodleSpriteSlot` (priority 100)
+/// because the whole map subtree draws under it.
+const int ambientMotePriority = 90;
+
+/// Vertical offset from the cell center to a decoration's feet, in world
+/// units: a partial tile down, so sprites stand on the ground instead of
+/// floating at the cell center.
+const double decorationFootOffset = MapGeometry.tileSize * 0.24;
 
 /// Decor marker drawn on a path endpoint: spawn pad or base tower top.
 enum MapDecorKind { spawn, base }
@@ -11,32 +35,45 @@ enum MapDecorKind { spawn, base }
 /// Accent ring kind: spawn (entry), base (exit) or a tower pad.
 enum MapAccentKind { spawn, base, towerPad }
 
-/// Static isometric grid rendered from a [MapLayout].
+/// Isometric battlefield rendered from a [MapLayout].
 ///
-/// Purely visual: one snow tile per cell, tinted by [MapCellType], plus
-/// accent rings (green entry, yellow exit, red tower pads) and decor
-/// sprites on the spawn and base path endpoints. Painter's algorithm
-/// stays `row + col`; accents and decor draw one priority above their
-/// cell.
+/// Purely visual and grid-free: a continuous grass field with a dirt path
+/// ribbon, accent rings (green entry, yellow exit, red tower pads), decor
+/// sprites on the spawn and base endpoints, deterministic environmental
+/// decoration across the field, and subtle ambient motes.
+///
+/// Gameplay truth stays in `GameSessionCubit`: nothing here feeds back
+/// into session state.
 class BattlefieldMap extends PositionComponent
     with HasGameReference<DoodleForgeGame> {
-  BattlefieldMap({required this.layout});
+  BattlefieldMap({
+    required this.layout,
+    MapDecorationLayout? decorationLayout,
+    this.decorationLoader,
+    this.withAmbientMotes = true,
+  }) : decorationLayout = decorationLayout ?? MapDecorationLayout.grass(layout);
 
   /// The grid and enemy path this map renders.
   final MapLayout layout;
 
-  static const double tileSize = 72;
-  static const double isoHalfW = tileSize * 0.5;
-  static const double isoHalfH = tileSize * 0.28;
+  /// Deterministic decoration spots drawn across the grass.
+  final MapDecorationLayout decorationLayout;
 
-  /// Dim modulate tint for ground tiles (the classic map look).
-  static const Color groundTint = Color(0xFFB0B8C4);
+  /// Optional sprite loader override (tests only); defaults to
+  /// [Sprite.load] through the game image cache.
+  final DecorationSpriteLoader? decorationLoader;
 
-  /// Warm sand tint so path cells read clearly against ground.
-  static const Color pathTint = Color(0xFFD9B382);
+  /// Whether the ambient mote layer mounts with the map.
+  final bool withAmbientMotes;
 
-  /// Warm red tint for tower pads — the sketch's red dots.
-  static const Color towerPadTint = Color(0xFFD4574C);
+  /// Width of one isometric tile in world units.
+  static const double tileSize = MapGeometry.tileSize;
+  static const double isoHalfW = MapGeometry.isoHalfW;
+  static const double isoHalfH = MapGeometry.isoHalfH;
+
+  /// Half side of the grass field, in world units: much larger than the
+  /// board, so the game panel is filled edge to edge.
+  static const double terrainHalfExtent = 3000;
 
   /// Green accent ring on the entry (spawn) cell.
   static const Color spawnAccentTint = Color(0xFF5CB85F);
@@ -44,15 +81,15 @@ class BattlefieldMap extends PositionComponent
   /// Yellow accent ring on the exit (base) cell.
   static const Color baseAccentTint = Color(0xFFE6C24A);
 
-  /// Dark tint for permanently blocked cells (unused by v1).
-  static const Color blockedTint = Color(0xFF39414F);
+  /// Warm red tint for tower pads — the sketch's red dots.
+  static const Color towerPadTint = Color(0xFFD4574C);
 
-  final List<MapTileComponent> _tiles = [];
   final List<MapAccentComponent> _accents = [];
   final List<MapDecorComponent> _decorTiles = [];
-
-  /// One base tile per grid cell, in row-major order.
-  Iterable<MapTileComponent> get tiles => _tiles;
+  final List<MapDecorationComponent> _decorations = [];
+  MapTerrain? _terrain;
+  AmbientMotes? _ambientMotes;
+  bool _ready = false;
 
   /// Accent rings marking entry, exit and tower pads.
   Iterable<MapAccentComponent> get accents => _accents;
@@ -60,68 +97,71 @@ class BattlefieldMap extends PositionComponent
   /// Spawn/base decor tiles drawn above their cells.
   Iterable<MapDecorComponent> get decorTiles => _decorTiles;
 
+  /// Environmental decoration drawn across the field.
+  Iterable<MapDecorationComponent> get decorations => _decorations;
+
+  /// Continuous grass field and dirt path.
+  MapTerrain? get terrain => _terrain;
+
+  /// Ambient floating motes, or null when disabled or not loaded yet.
+  AmbientMotes? get ambientMotes => _ambientMotes;
+
+  /// Whether every layer is mounted.
+  bool get isReady => _ready;
+
   /// Iso screen position (map-local space) of a cell's center.
-  Vector2 cellCenter(GridPoint cell) => Vector2(
-    (cell.col - cell.row) * isoHalfW,
-    (cell.col + cell.row) * isoHalfH,
-  );
+  Vector2 cellCenter(GridPoint cell) => MapGeometry.cellCenter(cell);
 
-  /// World-space bounding size of the whole board, sprite boxes included.
-  ///
-  /// Used to contain-fit the camera: the box covers every tile sprite edge
-  /// to edge, so fitting it never crops a tile.
-  Vector2 boardExtent() => Vector2(
-    (layout.cols + layout.rows - 2) * isoHalfW + tileSize,
-    (layout.cols + layout.rows - 2) * isoHalfH + tileSize,
-  );
+  /// World-space bounding size of the whole board.
+  Vector2 boardExtent() => MapGeometry.boardExtent(layout);
 
-  /// Modulate tint for a cell type.
-  static Color tintFor(MapCellType type) {
-    switch (type) {
-      case MapCellType.ground:
-        return groundTint;
-      case MapCellType.path:
-        return pathTint;
-      case MapCellType.towerPad:
-        return towerPadTint;
-      case MapCellType.blocked:
-        return blockedTint;
-    }
+  /// Map-local rectangle the board covers.
+  Rect boardRect() => MapGeometry.boardRect(layout);
+
+  /// Map-local center of the board.
+  Vector2 boardCenterLocal() => MapGeometry.boardCenter(layout);
+
+  /// Map-local rectangle covered by the grass field.
+  Rect terrainRect() {
+    final center = boardCenterLocal();
+    return Rect.fromCenter(
+      center: Offset(center.x, center.y),
+      width: terrainHalfExtent * 2,
+      height: terrainHalfExtent * 2,
+    );
+  }
+
+  /// Map-local foot position of a decoration: its cell center nudged by
+  /// the spot offset and by [decorationFootOffset].
+  Vector2 decorationAnchor(MapDecorationSpot spot) {
+    final base = cellCenter(spot.cell);
+    return Vector2(
+      base.x + spot.offset.dx * tileSize,
+      base.y + spot.offset.dy * tileSize + decorationFootOffset,
+    );
   }
 
   @override
   Future<void> onLoad() async {
     // Load all sprites concurrently: while this component loads, Flame
     // stalls sibling mounting behind it, so the real-async wall time must
-    // stay close to a single image decode.
-    final sprites = await Future.wait([
-      Sprite.load(Assets.sprites.snowTile.path, images: game.images),
+    // stay close to a single image decode. Decoration sprites join the
+    // same batch and fail independently (see _loadDecorationSprites).
+    final baseSprites = Future.wait([
       Sprite.load(Assets.sprites.spawnSquare.path, images: game.images),
       Sprite.load(Assets.sprites.towerSquareTopA.path, images: game.images),
       Sprite.load(Assets.sprites.selectionB.path, images: game.images),
     ]);
-    final snow = sprites[0];
-    final ring = sprites[3];
+    final decorationSprites = _loadDecorationSprites();
+    final sprites = await baseSprites;
+    final ring = sprites[2];
 
-    final mapTiles = <MapTileComponent>[];
-    for (var row = 0; row < layout.rows; row++) {
-      for (var col = 0; col < layout.cols; col++) {
-        final cell = GridPoint(col, row);
-        final type = layout.cellTypeAt(col, row);
-        mapTiles.add(
-          MapTileComponent(
-            cell: cell,
-            type: type,
-            tileTint: tintFor(type),
-            sprite: snow,
-            position: cellCenter(cell),
-            priority: row + col,
-          ),
-        );
-      }
-    }
-    _tiles.addAll(mapTiles);
-    await addAll(mapTiles);
+    // Continuous grass field + dirt path first: everything else draws on
+    // top, and no per-cell tile is ever rendered.
+    final terrain = MapTerrain(layout: layout, fieldRect: terrainRect())
+      ..priority = terrainPriority;
+    _terrain = terrain;
+    await add(terrain);
 
     // Accents first, then decor: both draw at cell priority + 1, so the
     // spawn/base decor stays on top of its accent ring.
@@ -149,21 +189,60 @@ class BattlefieldMap extends PositionComponent
     await _addDecor(
       kind: MapDecorKind.spawn,
       cell: layout.spawn,
-      sprite: sprites[1],
+      sprite: sprites[0],
     );
     await _addDecor(
       kind: MapDecorKind.base,
       cell: layout.base,
-      sprite: sprites[2],
+      sprite: sprites[1],
     );
 
-    // Origin at viewport center; center the grid roughly under it.
-    final centerCol = (layout.cols - 1) / 2;
-    final centerRow = (layout.rows - 1) / 2;
-    position = Vector2(
-      -(centerCol - centerRow) * isoHalfW,
-      -(centerCol + centerRow) * isoHalfH,
+    // Environmental decoration: only kinds whose sprite actually loaded.
+    // A missing asset drops that scenery, never the map.
+    final decorative = await decorationSprites;
+    for (final spot in decorationLayout.spots) {
+      final sprite = decorative[spot.kind];
+      if (sprite == null) continue;
+      await _addDecoration(spot: spot, sprite: sprite);
+    }
+
+    if (withAmbientMotes) {
+      // The camera contain-fits the board, so the visible grass reaches a
+      // few tiles beyond it: spread the motes across that whole band.
+      final motes = AmbientMotes(area: boardRect().inflate(tileSize * 4))
+        ..priority = ambientMotePriority;
+      _ambientMotes = motes;
+      await add(motes);
+    }
+
+    // Center the board under the viewport origin.
+    final center = MapGeometry.boardCenter(layout);
+    position = Vector2(-center.x, -center.y);
+    _ready = true;
+  }
+
+  /// Loads one sprite per decoration kind, concurrently and fail-safe.
+  ///
+  /// Decoration is optional scenery: any load failure (missing asset,
+  /// decode error) is swallowed for that kind so the map still loads.
+  Future<Map<MapDecorationKind, Sprite>> _loadDecorationSprites() async {
+    final kinds = {for (final spot in decorationLayout.spots) spot.kind};
+    final entries = await Future.wait(
+      kinds.map((kind) async {
+        try {
+          final sprite =
+              await (decorationLoader?.call(kind.assetPath) ??
+                  Sprite.load(kind.assetPath, images: game.images));
+          return MapEntry(kind, sprite);
+        } catch (_) {
+          return null;
+        }
+      }),
     );
+    return {
+      for (final entry in entries)
+        if (entry != null) entry.key: entry.value,
+    };
   }
 
   Future<void> _addAccent({
@@ -194,44 +273,28 @@ class BattlefieldMap extends PositionComponent
       kind: kind,
       sprite: sprite,
       position: cellCenter(cell),
-      // One priority above its cell so the decor draws on top of it.
+      // One priority above its cell so the decor draws on top of the path.
       priority: cell.row + cell.col + 1,
     );
     _decorTiles.add(tile);
     await add(tile);
   }
-}
 
-/// One snow tile of the battlefield grid, tinted by [MapCellType].
-class MapTileComponent extends SpriteComponent {
-  MapTileComponent({
-    required this.cell,
-    required this.type,
-    required this.tileTint,
+  Future<void> _addDecoration({
+    required MapDecorationSpot spot,
     required Sprite sprite,
-    required Vector2 position,
-    required int priority,
-  }) : super(
-         sprite: sprite,
-         size: Vector2.all(BattlefieldMap.tileSize),
-         anchor: Anchor.center,
-         position: position,
-         priority: priority,
-         paint: Paint()
-           ..filterQuality = FilterQuality.none
-           ..colorFilter = ColorFilter.mode(tileTint, BlendMode.modulate),
-       );
-
-  /// Grid coordinates of this tile.
-  final GridPoint cell;
-
-  /// Cell classification this tile visually encodes.
-  final MapCellType type;
-
-  /// Modulate tint applied to the shared snow sprite.
-  ///
-  /// Named [tileTint] because [HasPaint] already declares a `tint` method.
-  final Color tileTint;
+  }) async {
+    final decoration = MapDecorationComponent(
+      spot: spot,
+      sprite: sprite,
+      position: decorationAnchor(spot),
+      // Same cell priority as its cell: added after the terrain, it draws
+      // above own ground and below every cell in front of it.
+      priority: spot.cell.row + spot.cell.col,
+    );
+    _decorations.add(decoration);
+    await add(decoration);
+  }
 }
 
 /// Spawn pad or base tower-top sprite drawn above a path endpoint cell.
@@ -291,4 +354,29 @@ class MapAccentComponent extends SpriteComponent {
   ///
   /// Named [ringTint] because [HasPaint] already declares a `tint` method.
   final Color ringTint;
+}
+
+/// Environmental decoration standing on the grass.
+///
+/// Anchored at its feet (a partial tile below the cell center) so trees,
+/// rocks and crystals sit on the ground instead of floating.
+class MapDecorationComponent extends SpriteComponent {
+  MapDecorationComponent({
+    required this.spot,
+    required Sprite sprite,
+    required Vector2 position,
+    required int priority,
+  }) : super(
+         sprite: sprite,
+         size: Vector2.all(
+           BattlefieldMap.tileSize * spot.kind.boxScale * spot.scale,
+         ),
+         anchor: Anchor.bottomCenter,
+         position: position,
+         priority: priority,
+         paint: Paint()..filterQuality = FilterQuality.none,
+       );
+
+  /// Authored decoration this sprite renders.
+  final MapDecorationSpot spot;
 }
