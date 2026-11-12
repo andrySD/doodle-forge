@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:doodle_forge/game/game_session.dart';
 import 'package:doodle_forge/game/stroke_store.dart';
 import 'package:doodle_forge/recognition/quickdraw_classifier.dart';
-import 'package:doodle_forge/ui/drawing_canvas.dart';
 import 'package:doodle_forge/ui/match_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -141,7 +140,7 @@ void main() {
     expect(cubit.state.prediction?.label, 'circle');
   });
 
-  testWidgets('map panel is rounded with a warm border', (tester) async {
+  testWidgets('map fills its whole panel edge to edge', (tester) async {
     final cubit = _SeededSessionCubit(
       initial: const GameSessionState(phase: RoundPhase.ready),
     );
@@ -149,15 +148,16 @@ void main() {
 
     await pumpMatch(tester, surface: const Size(1280, 800), cubit: cubit);
 
-    final panel = tester.widget<Container>(
-      find.byKey(const Key('match_map_panel')),
-    );
-    final decoration = panel.decoration! as BoxDecoration;
-    expect(decoration.borderRadius, BorderRadius.circular(20));
-    expect(decoration.color, MatchPalette.mapBg);
-    final border = decoration.border! as Border;
-    expect(border.top.color, MatchPalette.mapPanelEdge);
-    expect(border.top.width, greaterThan(0));
+    final panelRect = tester.getRect(find.byKey(const Key('match_map_panel')));
+    final mapRect = tester.getRect(find.byKey(const Key('match_map')));
+
+    expect(mapRect, panelRect);
+    // No dark gutter: the grass reaches the top-left screen edges, and the
+    // panel runs full height up to the drawing panel.
+    expect(mapRect.left, 0);
+    expect(mapRect.top, 0);
+    expect(mapRect.bottom, 800);
+    expect(mapRect.right, 1280 - 360);
   });
 
   testWidgets('new stroke dismisses the picker', (tester) async {
