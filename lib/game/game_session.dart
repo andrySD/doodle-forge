@@ -10,6 +10,9 @@ import 'stroke_store.dart';
 
 enum RoundPhase { loading, ready, recognizing, result }
 
+/// Base lives a fresh match starts with.
+const int initialBaseLives = 5;
+
 class GameSessionState {
   const GameSessionState({
     this.phase = RoundPhase.loading,
@@ -17,6 +20,10 @@ class GameSessionState {
     this.prediction,
     this.selectedCell,
     this.placements = const {},
+    this.lives = initialBaseLives,
+    this.wave = 0,
+    this.waveActive = false,
+    this.run = 0,
     this.error,
   });
 
@@ -37,7 +44,24 @@ class GameSessionState {
   /// Confirming a prediction adds or replaces the tower of [selectedCell];
   /// placements survive new strokes and later picks.
   final Map<GridPoint, String> placements;
+
+  /// Base lives left. Every enemy reaching the base costs one.
+  final int lives;
+
+  /// 1-based counter of the current or last started wave; 0 before the
+  /// first wave.
+  final int wave;
+
+  /// Whether a wave is spawning or walking towards the base.
+  final bool waveActive;
+
+  /// Match generation. Bumped by a restart so the board can drop every
+  /// enemy of the previous run.
+  final int run;
   final String? error;
+
+  /// Whether the base fell; the match is over until a restart.
+  bool get isLost => lives <= 0;
 
   GameSessionState copyWith({
     RoundPhase? phase,
@@ -45,6 +69,10 @@ class GameSessionState {
     Prediction? prediction,
     GridPoint? selectedCell,
     Map<GridPoint, String>? placements,
+    int? lives,
+    int? wave,
+    bool? waveActive,
+    int? run,
     String? error,
     bool clearCandidates = false,
     bool clearPrediction = false,
@@ -59,6 +87,10 @@ class GameSessionState {
           ? null
           : (selectedCell ?? this.selectedCell),
       placements: placements ?? this.placements,
+      lives: lives ?? this.lives,
+      wave: wave ?? this.wave,
+      waveActive: waveActive ?? this.waveActive,
+      run: run ?? this.run,
       error: clearError ? null : (error ?? this.error),
     );
   }
@@ -85,21 +117,57 @@ class GameSessionCubit extends Cubit<GameSessionState> {
   int _recognizeGen = 0;
 
   Future<void> loadModel() async {
-    emit(const GameSessionState(phase: RoundPhase.loading));
+    emit(state.copyWith(phase: RoundPhase.loading));
 
     try {
       await classifier.load();
       if (isClosed) return;
-      emit(const GameSessionState(phase: RoundPhase.ready));
+      emit(state.copyWith(phase: RoundPhase.ready));
     } catch (e) {
       if (isClosed) return;
       emit(
-        GameSessionState(
+        state.copyWith(
           phase: RoundPhase.ready,
           error: 'Failed to load model: $e',
         ),
       );
     }
+  }
+
+  /// Releases the next enemy wave. Ignored while a wave runs or after the
+  /// base fell.
+  void startWave() {
+    if (state.isLost || state.waveActive) return;
+    emit(state.copyWith(wave: state.wave + 1, waveActive: true));
+  }
+
+  /// An enemy reached the base: cost one life. At zero lives the wave stops
+  /// and the match is lost.
+  void enemyReachedBase() {
+    if (!state.waveActive || state.isLost) return;
+    final lives = state.lives - 1;
+    emit(state.copyWith(lives: lives < 0 ? 0 : lives, waveActive: lives > 0));
+  }
+
+  /// Every enemy of the wave is gone and the base still stands.
+  void waveCleared() {
+    if (!state.waveActive || state.isLost) return;
+    emit(state.copyWith(waveActive: false));
+  }
+
+  /// Resets the match: full base, no waves, empty board. The run counter
+  /// bumps so the battlefield drops any enemy still alive.
+  void restartMatch() {
+    emit(
+      state.copyWith(
+        lives: initialBaseLives,
+        wave: 0,
+        waveActive: false,
+        run: state.run + 1,
+        placements: const {},
+        clearSelectedCell: true,
+      ),
+    );
   }
 
   void onStrokeStart() {

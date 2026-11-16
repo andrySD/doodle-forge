@@ -442,7 +442,10 @@ void main() {
     expect(map.decorations, hasLength(map.decorationLayout.spots.length));
     for (final decoration in map.decorations) {
       final cell = decoration.spot.cell;
-      expect(decoration.priority, cell.row + cell.col);
+      expect(
+        decoration.priority,
+        (cell.row + cell.col) * MapGeometry.depthPriorityStep + 1,
+      );
     }
   });
 

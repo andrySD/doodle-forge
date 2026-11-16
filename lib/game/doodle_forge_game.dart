@@ -10,6 +10,7 @@ import 'package:flutter/painting.dart';
 
 import 'battlefield_map.dart';
 import 'doodle_sprite_map.dart';
+import 'enemy_wave.dart';
 import 'game_session.dart';
 import 'landing_dust.dart';
 import 'map_geometry.dart';
@@ -21,6 +22,11 @@ class DoodleForgeGame extends FlameGame {
     required this.sessionCubit,
     this.decorationLoader,
     this.withAmbientMotes = true,
+    this.waveSize = defaultWaveSize,
+    this.spawnInterval = defaultSpawnInterval,
+    this.firstWaveDelay = defaultFirstWaveDelay,
+    this.waveInterval = defaultWaveInterval,
+    this.enemySpeed = defaultEnemySpeed,
   });
 
   final GameSessionCubit sessionCubit;
@@ -31,12 +37,41 @@ class DoodleForgeGame extends FlameGame {
   /// Whether the map mounts its ambient mote layer.
   final bool withAmbientMotes;
 
+  /// Enemies released per wave.
+  final int waveSize;
+
+  /// Seconds between two enemies of the same wave.
+  final double spawnInterval;
+
+  /// Delay after mounting before the first wave starts.
+  final double firstWaveDelay;
+
+  /// Quiet time between a cleared wave and the next one.
+  final double waveInterval;
+
+  /// Enemy walking speed along the route, in world units per second.
+  final double enemySpeed;
+
   /// The map board. Held as a field so the camera can fit to it before the
   /// component tree is mounted.
   late final BattlefieldMap _battlefield = BattlefieldMap(
     layout: MapLayout.v1,
     decorationLoader: decorationLoader,
     withAmbientMotes: withAmbientMotes,
+  );
+
+  /// Board that owns the iso-sorted tree: map scenery, towers and enemies
+  /// are all its children so depth decides what covers what.
+  BattlefieldMap get battlefield => _battlefield;
+
+  /// Walks every released wave along the map routes.
+  late final EnemyWaveLayer _enemyWave = EnemyWaveLayer(
+    layout: sessionCubit.layout,
+    waveSize: waveSize,
+    spawnInterval: spawnInterval,
+    firstWaveDelay: firstWaveDelay,
+    waveInterval: waveInterval,
+    speed: enemySpeed,
   );
 
   @override
@@ -69,17 +104,20 @@ class DoodleForgeGame extends FlameGame {
     await world.add(
       FlameBlocProvider<GameSessionCubit, GameSessionState>.value(
         value: sessionCubit,
-        children: [_battlefield, DoodleTowerLayer()],
+        children: [_battlefield, DoodleTowerLayer(), _enemyWave],
       ),
     );
   }
 }
 
-/// Renders every tower committed to [GameSessionState.placements].
+/// Drops every tower committed to [GameSessionState.placements] onto the
+/// board.
 ///
-/// Placements are persistent: a new stroke or a different pad never removes
-/// one. Confirming a doodle on an occupied pad replaces only that pad's
-/// tower.
+/// The sprites themselves are children of [BattlefieldMap], not of this
+/// layer, so they share the map's isometric draw order with scenery and
+/// walking enemies. Placements are persistent: a new stroke or a different
+/// pad never removes one. Confirming a doodle on an occupied pad replaces
+/// only that pad's tower.
 class DoodleTowerLayer extends PositionComponent
     with
         HasGameReference<DoodleForgeGame>,
@@ -115,13 +153,7 @@ class DoodleTowerLayer extends PositionComponent
 
   @visibleForTesting
   Iterable<ParticleSystemComponent> get dustPuffs =>
-      children.whereType<ParticleSystemComponent>();
-
-  @override
-  Future<void> onLoad() async {
-    // Draw above the tile grid.
-    priority = 100;
-  }
+      game.battlefield.children.whereType<ParticleSystemComponent>();
 
   @override
   bool listenWhen(GameSessionState previousState, GameSessionState newState) =>
@@ -147,14 +179,9 @@ class DoodleTowerLayer extends PositionComponent
     }
   }
 
-  /// World position of a cell center: the map is centered on the origin, so
-  /// the layer must use the map offset instead of local cell coords.
-  Vector2 _worldCellCenter(GridPoint cell) {
-    final map = game._battlefield;
-    return map.isReady
-        ? map.worldCellCenter(cell)
-        : MapGeometry.cellCenter(cell) - MapGeometry.boardCenter(map.layout);
-  }
+  /// Map-local position of a cell center: tower sprites live inside the
+  /// battlefield subtree so iso depth sorts them with the rest of the board.
+  Vector2 _boardCellCenter(GridPoint cell) => game.battlefield.cellCenter(cell);
 
   void _dropTower(GridPoint cell, String label) {
     final entry = spriteEntryForLabel(label);
@@ -175,14 +202,17 @@ class DoodleTowerLayer extends PositionComponent
     final sprite = await Sprite.load(entry.asset.path, images: game.images);
     if (!isMounted || _gens[cell] != gen) return;
 
-    final restPosition = _worldCellCenter(cell) + restOffset;
+    final restPosition = _boardCellCenter(cell) + restOffset;
     final component = _DropInSprite(
       sprite: sprite,
       restPosition: restPosition,
+      // Sorted by its pad cell, one slot above the cell's flat ring
+      // markers. The sprite's tall art never inflates its depth.
+      priority: (cell.row + cell.col) * MapGeometry.depthPriorityStep + 1,
       onLanded: () => _onLanded(cell, gen),
     );
     _towers[cell] = component;
-    await add(component);
+    await game.battlefield.add(component);
     if (!isMounted || _gens[cell] != gen) {
       component.removeFromParent();
       if (identical(_towers[cell], component)) {
@@ -202,7 +232,10 @@ class DoodleTowerLayer extends PositionComponent
         EffectController(duration: 0.08, reverseDuration: 0.12),
       ),
     );
-    add(landingDust(position: _worldCellCenter(cell) + dustOffset));
+    final dust = landingDust(position: _boardCellCenter(cell) + dustOffset);
+    // Same iso depth as the tower it belongs to.
+    dust.priority = cell.row + cell.col + 2;
+    game.battlefield.add(dust);
   }
 
   void _removeTower(GridPoint cell) {
@@ -221,6 +254,7 @@ class _DropInSprite extends SpriteComponent {
   _DropInSprite({
     required Sprite sprite,
     required Vector2 restPosition,
+    required int priority,
     required this.onLanded,
   }) : _restPosition = restPosition.clone(),
        super(
@@ -232,7 +266,7 @@ class _DropInSprite extends SpriteComponent {
            restPosition.y - DoodleTowerLayer.dropHeight,
          ),
          paint: Paint()..filterQuality = FilterQuality.none,
-         priority: 100,
+         priority: priority,
        );
 
   final Vector2 _restPosition;

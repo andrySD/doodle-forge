@@ -229,6 +229,66 @@ void main() {
     expect(cubit.state.prediction, isNull);
   });
 
+  testWidgets('HUD shows one heart per remaining base life', (tester) async {
+    final cubit = _SeededSessionCubit(
+      initial: const GameSessionState(phase: RoundPhase.ready, lives: 3),
+    );
+    addTearDown(cubit.close);
+
+    await pumpMatch(tester, surface: const Size(800, 360), cubit: cubit);
+
+    expect(find.byKey(const Key('match_hud')), findsOneWidget);
+    for (var i = 0; i < initialBaseLives; i++) {
+      final icon = tester.widget<Icon>(find.byKey(Key('match_life_$i')));
+      expect(
+        icon.icon,
+        i < 3 ? Icons.favorite : Icons.favorite_border,
+        reason: 'heart $i must match the remaining lives',
+      );
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('HUD fits the narrowest panel without overflow', (tester) async {
+    final cubit = _SeededSessionCubit(
+      initial: const GameSessionState(
+        phase: RoundPhase.ready,
+        lives: 2,
+        wave: 7,
+        waveActive: true,
+      ),
+    );
+    addTearDown(cubit.close);
+
+    await pumpMatch(tester, surface: const Size(640, 360), cubit: cubit);
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('match_hud')), findsOneWidget);
+    expect(find.byKey(const Key('match_life_4')), findsOneWidget);
+    expect(find.text('Wave 7'), findsOneWidget);
+  });
+
+  testWidgets('zero lives shows the defeat banner and play again resets', (
+    tester,
+  ) async {
+    final cubit = _SeededSessionCubit(
+      initial: const GameSessionState(phase: RoundPhase.ready, lives: 0),
+    );
+    addTearDown(cubit.close);
+
+    await pumpMatch(tester, surface: const Size(800, 360), cubit: cubit);
+
+    expect(find.byKey(const Key('match_defeat_banner')), findsOneWidget);
+    expect(find.text('Base lost'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('match_play_again')));
+    await tester.pump();
+
+    expect(cubit.state.lives, initialBaseLives);
+    expect(cubit.state.isLost, isFalse);
+    expect(find.byKey(const Key('match_defeat_banner')), findsNothing);
+  });
+
   testWidgets('idle 850ms recognizes then clears canvas, keeps candidates', (
     tester,
   ) async {

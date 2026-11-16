@@ -1,0 +1,482 @@
+import 'dart:math' as math;
+
+import 'package:flame/components.dart';
+import 'package:flame_bloc/flame_bloc.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+
+import 'doodle_forge_game.dart';
+import 'game_session.dart';
+import 'map_geometry.dart';
+import 'map_layout.dart';
+
+/// Enemies released by one wave.
+const int defaultWaveSize = 5;
+
+/// Seconds between two enemies of the same wave.
+const double defaultSpawnInterval = 1.3;
+
+/// Walking speed along the route, in world units per second.
+const double defaultEnemySpeed = 140;
+
+/// Delay after the battlefield mounts before the first wave walks in.
+const double defaultFirstWaveDelay = 2.0;
+
+/// Quiet time between a cleared wave and the next one.
+const double defaultWaveInterval = 4.0;
+
+/// Walks a polyline at a constant speed.
+///
+/// Engine-agnostic on purpose: the walking rule is unit-tested without a
+/// Flame game, and the walking sprite only mirrors [position] each frame.
+class PathFollower {
+  PathFollower({required List<Vector2> points, required this.speed})
+    : assert(points.length >= 2, 'a route needs at least two waypoints') {
+    _points.addAll([for (final point in points) point.clone()]);
+    var total = 0.0;
+    for (var i = 0; i < _points.length - 1; i++) {
+      total += _points[i].distanceTo(_points[i + 1]);
+      _segmentEnds.add(total);
+    }
+    _totalLength = total;
+    _finished = total <= 0;
+  }
+
+  /// Speed in world units per second.
+  final double speed;
+
+  final List<Vector2> _points = [];
+  final List<double> _segmentEnds = [];
+  late final double _totalLength;
+  double _distance = 0;
+  bool _finished = false;
+
+  /// Waypoints of the walked route, in order.
+  List<Vector2> get points => List.unmodifiable(_points);
+
+  /// Total walked distance, in world units.
+  double get totalLength => _totalLength;
+
+  /// Distance walked as a ratio of [totalLength].
+  double get progress =>
+      _totalLength <= 0 ? 1 : (_distance / _totalLength).clamp(0.0, 1.0);
+
+  /// Whether the last waypoint was reached.
+  bool get isFinished => _finished;
+
+  /// Current position on the route. Never overshoots the last waypoint.
+  Vector2 get position => _pointAt(_distance);
+
+  /// Walks [elapsed] seconds forward; true once the end is reached.
+  bool advance(double elapsed) {
+    if (_finished) return true;
+    if (elapsed > 0) _distance += speed * elapsed;
+    if (_distance >= _totalLength) {
+      _distance = _totalLength;
+      _finished = true;
+    }
+    return _finished;
+  }
+
+  Vector2 _pointAt(double distance) {
+    if (distance <= 0) return _points.first.clone();
+
+    var start = 0.0;
+    for (var i = 0; i < _points.length - 1; i++) {
+      final end = _segmentEnds[i];
+      if (distance <= end) {
+        final length = end - start;
+        final t = length <= 0 ? 1.0 : (distance - start) / length;
+        final from = _points[i];
+        final to = _points[i + 1];
+        return Vector2(
+          from.x + (to.x - from.x) * t,
+          from.y + (to.y - from.y) * t,
+        );
+      }
+      start = end;
+    }
+    return _points.last.clone();
+  }
+}
+
+/// Releases enemy waves and walks them along the documented map routes.
+///
+/// Gameplay truth stays in [GameSessionCubit]: this layer only spawns the
+/// walkers a wave asks for, reports every enemy reaching the base, and
+/// clears the field when the match is lost or restarted.
+///
+/// Walkers are children of [BattlefieldMap], so their isometric depth
+/// priority sorts them against scenery and towers instead of a fixed layer.
+class EnemyWaveLayer extends PositionComponent
+    with
+        HasGameReference<DoodleForgeGame>,
+        FlameBlocListenable<GameSessionCubit, GameSessionState> {
+  EnemyWaveLayer({
+    required this.layout,
+    this.waveSize = defaultWaveSize,
+    this.spawnInterval = defaultSpawnInterval,
+    this.firstWaveDelay = defaultFirstWaveDelay,
+    this.waveInterval = defaultWaveInterval,
+    this.speed = defaultEnemySpeed,
+  }) : _untilNextWave = firstWaveDelay;
+
+  /// Grid and routes the enemies walk.
+  final MapLayout layout;
+
+  /// Enemies released per wave.
+  final int waveSize;
+
+  /// Seconds between two enemies of the same wave.
+  final double spawnInterval;
+
+  /// Walking speed along the route, in world units per second.
+  final double speed;
+
+  /// Delay after mounting before the first wave starts.
+  final double firstWaveDelay;
+
+  /// Quiet time between a cleared wave and the next one.
+  final double waveInterval;
+
+  final Set<WalkingEnemy> _alive = {};
+
+  int _run = 0;
+  int _wave = 0;
+  int _spawned = 0;
+  int _resolved = 0;
+  double _untilNextSpawn = 0;
+  double _untilNextWave;
+
+  /// Enemies currently walking the path.
+  Iterable<WalkingEnemy> get enemies => List.unmodifiable(_alive);
+
+  @override
+  bool listenWhen(GameSessionState previousState, GameSessionState newState) =>
+      previousState.run != newState.run ||
+      previousState.wave != newState.wave ||
+      previousState.waveActive != newState.waveActive ||
+      previousState.lives != newState.lives;
+
+  @override
+  void onInitialState(GameSessionState state) => _sync(state);
+
+  @override
+  void onNewState(GameSessionState state) => _sync(state);
+
+  void _sync(GameSessionState state) {
+    if (state.run != _run) {
+      _run = state.run;
+      _clearField();
+      _spawned = 0;
+      _resolved = 0;
+      _untilNextSpawn = 0;
+      _untilNextWave = firstWaveDelay;
+    }
+    if (state.isLost) _clearField();
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    final state = game.sessionCubit.state;
+    if (state.isLost) return;
+
+    // A new wave number resets the spawn bookkeeping synchronously, before
+    // any enemy of it is released (the bloc listener is async).
+    if (state.wave != _wave) {
+      _wave = state.wave;
+      _spawned = 0;
+      _resolved = 0;
+      _untilNextSpawn = 0;
+    }
+
+    // No wave walking: count down to the next automatic one.
+    if (!state.waveActive) {
+      _untilNextWave -= dt;
+      if (_untilNextWave <= 0) {
+        _untilNextWave = waveInterval;
+        game.sessionCubit.startWave();
+      }
+      return;
+    }
+
+    if (_spawned >= waveSize) return;
+    _untilNextSpawn -= dt;
+    while (_untilNextSpawn <= 0 && _spawned < waveSize) {
+      _spawnEnemy();
+      _untilNextSpawn += spawnInterval;
+    }
+  }
+
+  void _spawnEnemy() {
+    // v1 documents two full spawn→base routes that fork and rejoin: enemies
+    // alternate sides so the loop reads as a real choice of paths.
+    final route = layout.routes[_spawned % layout.routes.length];
+    // Map-local points: the walker lives inside the battlefield subtree.
+    final follower = PathFollower(
+      points: [for (final cell in route) MapGeometry.cellCenter(cell)],
+      speed: speed,
+    );
+
+    late final WalkingEnemy enemy;
+    enemy = WalkingEnemy(
+      follower: follower,
+      onReachedBase: () => _onReachedBase(enemy),
+    );
+    _spawned++;
+    _alive.add(enemy);
+    game.battlefield.add(enemy);
+  }
+
+  void _onReachedBase(WalkingEnemy enemy) {
+    if (!_alive.remove(enemy)) return;
+    _resolved++;
+
+    final cubit = game.sessionCubit;
+    cubit.enemyReachedBase();
+    if (_resolved >= waveSize) cubit.waveCleared();
+  }
+
+  void _clearField() {
+    if (_alive.isEmpty) return;
+    for (final enemy in _alive.toList()) {
+      enemy.removeFromParent();
+    }
+    _alive.clear();
+  }
+}
+
+/// A small ink doodle that walks the route: stubby legs, swinging arms and
+/// an angry face, drawn procedurally so no extra 3D asset is needed.
+class WalkingEnemy extends PositionComponent {
+  WalkingEnemy({required this.follower, required this.onReachedBase})
+    : super(
+        size: Vector2(
+          MapGeometry.tileSize * widthFactor,
+          MapGeometry.tileSize * heightFactor,
+        ),
+        // Feet on the path, not the sprite center.
+        anchor: Anchor.bottomCenter,
+        position: follower.position,
+        // Draw order follows the ground anchor under its feet.
+        priority: MapGeometry.depthPriority(follower.position),
+      );
+
+  /// Sprite width relative to one isometric tile.
+  static const double widthFactor = 0.56;
+
+  /// Sprite height relative to one isometric tile.
+  static const double heightFactor = 0.78;
+
+  /// World distance covered by one full walk cycle.
+  static const double strideLength = 56;
+
+  /// Ink body color — the same pen tone as the map outlines.
+  static const Color ink = Color(0xFF2A3142);
+
+  /// Parchment belly, matching the drawing canvas.
+  static const Color paper = Color(0xFFF0EBE1);
+
+  /// Eye white.
+  static const Color eyeWhite = Color(0xFFF7F4EC);
+
+  /// Route walker that owns the enemy's position rule.
+  final PathFollower follower;
+
+  /// Called exactly once, when the base is reached.
+  final VoidCallback onReachedBase;
+
+  double _walked = 0;
+  bool _arrived = false;
+
+  /// Distance walked so far, in world units; drives the walk cycle.
+  @visibleForTesting
+  double get walkedDistance => _walked;
+
+  /// Current walk-cycle phase, in radians.
+  @visibleForTesting
+  double get walkPhase => _walked / strideLength * math.pi * 2;
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    if (_arrived) return;
+
+    final arrived = follower.advance(dt);
+    _walked += dt * follower.speed;
+    final at = follower.position;
+    position = at;
+
+    // Keep the iso depth in sync while it walks: an enemy moving towards the
+    // viewer must draw in front of the scenery it covers.
+    final depth = MapGeometry.depthPriority(at);
+    if (depth != priority) priority = depth;
+
+    if (arrived) {
+      _arrived = true;
+      onReachedBase();
+      removeFromParent();
+    }
+  }
+
+  @override
+  void render(Canvas canvas) {
+    final w = size.x;
+    final h = size.y;
+    final cx = w / 2;
+
+    final phase = walkPhase;
+    final swing = math.sin(phase);
+    final leftLift = math.max(0.0, math.sin(phase)) * h * 0.045;
+    final rightLift = math.max(0.0, -math.sin(phase)) * h * 0.045;
+
+    final inkFill = Paint()..color = ink;
+    final limbPaint = Paint()
+      ..color = ink
+      ..strokeWidth = w * 0.11
+      ..strokeCap = StrokeCap.round;
+
+    // Ground shadow keeps the walker on the road instead of floating.
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(cx, h - w * 0.03),
+        width: w * 0.70,
+        height: h * 0.08,
+      ),
+      Paint()..color = const Color(0x33000000),
+    );
+
+    final hipY = h * 0.60;
+    final footY = h - w * 0.05;
+    final step = w * 0.15;
+
+    // Back arm and back leg first: they read behind the body.
+    _drawLimb(
+      canvas,
+      limbPaint,
+      Offset(cx - w * 0.20, h * 0.34),
+      Offset(cx - w * 0.34 - swing * step, h * 0.52),
+    );
+    _drawLeg(
+      canvas,
+      limbPaint,
+      inkFill,
+      Offset(cx - w * 0.13, hipY),
+      Offset(cx - w * 0.13 - swing * step, footY - leftLift),
+    );
+
+    // Body: a rounded ink blob with horns.
+    final body = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: Offset(cx, h * 0.37),
+        width: w * 0.62,
+        height: h * 0.46,
+      ),
+      Radius.circular(w * 0.20),
+    );
+    canvas.drawRRect(body, inkFill);
+
+    final hornLeft = Path()
+      ..moveTo(cx - w * 0.22, h * 0.17)
+      ..lineTo(cx - w * 0.10, h * 0.15)
+      ..lineTo(cx - w * 0.18, h * 0.02)
+      ..close();
+    final hornRight = Path()
+      ..moveTo(cx + w * 0.22, h * 0.17)
+      ..lineTo(cx + w * 0.10, h * 0.15)
+      ..lineTo(cx + w * 0.18, h * 0.02)
+      ..close();
+    canvas.drawPath(hornLeft, inkFill);
+    canvas.drawPath(hornRight, inkFill);
+
+    // Parchment belly.
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(cx, h * 0.50),
+        width: w * 0.30,
+        height: h * 0.13,
+      ),
+      Paint()..color = paper,
+    );
+
+    // Front leg over the body edge.
+    _drawLeg(
+      canvas,
+      limbPaint,
+      inkFill,
+      Offset(cx + w * 0.13, hipY),
+      Offset(cx + w * 0.13 + swing * step, footY - rightLift),
+    );
+
+    // Angry eyes.
+    for (final side in const [-1.0, 1.0]) {
+      canvas.drawOval(
+        Rect.fromCenter(
+          center: Offset(cx + side * w * 0.13, h * 0.30),
+          width: w * 0.17,
+          height: h * 0.12,
+        ),
+        Paint()..color = eyeWhite,
+      );
+      canvas.drawCircle(
+        Offset(cx + side * w * 0.13, h * 0.305),
+        w * 0.045,
+        Paint()..color = ink,
+      );
+    }
+
+    // Slanted brows and a flat mouth.
+    final browPaint = Paint()
+      ..color = ink
+      ..strokeWidth = w * 0.045
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      Offset(cx - w * 0.21, h * 0.245),
+      Offset(cx - w * 0.05, h * 0.275),
+      browPaint,
+    );
+    canvas.drawLine(
+      Offset(cx + w * 0.21, h * 0.245),
+      Offset(cx + w * 0.05, h * 0.275),
+      browPaint,
+    );
+
+    // Front arm over everything.
+    _drawLimb(
+      canvas,
+      limbPaint,
+      Offset(cx + w * 0.20, h * 0.34),
+      Offset(cx + w * 0.34 + swing * step, h * 0.52),
+    );
+  }
+
+  void _drawLimb(Canvas canvas, Paint paint, Offset from, Offset to) {
+    canvas.drawLine(from, to, paint);
+    canvas.drawCircle(to, paint.strokeWidth * 0.55, Paint()..color = ink);
+  }
+
+  void _drawLeg(
+    Canvas canvas,
+    Paint limbPaint,
+    Paint fillPaint,
+    Offset hip,
+    Offset foot,
+  ) {
+    final knee = Offset((hip.dx + foot.dx) / 2, (hip.dy + foot.dy) / 2);
+    final leg = Path()
+      ..moveTo(hip.dx, hip.dy)
+      ..lineTo(knee.dx, knee.dy)
+      ..lineTo(foot.dx, foot.dy);
+    canvas.drawPath(leg, limbPaint..style = PaintingStyle.stroke);
+    // Stubby foot pointing forward.
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(foot.dx + size.x * 0.05, foot.dy),
+        width: size.x * 0.22,
+        height: size.x * 0.11,
+      ),
+      fillPaint,
+    );
+  }
+}

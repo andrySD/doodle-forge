@@ -74,15 +74,22 @@ class _MatchViewState extends State<_MatchView> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Expanded(
-                          child: SizedBox.expand(
-                            key: const Key('match_map_panel'),
-                            // Edge to edge: the grass terrain must reach the
-                            // screen edges (and under display cutouts), with
-                            // no dark inset or rounded gutter around it.
-                            child: GameWidget(
-                              game: _game!,
-                              key: const Key('match_map'),
-                            ),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              SizedBox.expand(
+                                key: const Key('match_map_panel'),
+                                // Edge to edge: the grass terrain must reach
+                                // the screen edges (and under display
+                                // cutouts), with no dark inset or rounded
+                                // gutter around it.
+                                child: GameWidget(
+                                  game: _game!,
+                                  key: const Key('match_map'),
+                                ),
+                              ),
+                              if (state.isLost) const _DefeatOverlay(),
+                            ],
                           ),
                         ),
                         Container(
@@ -138,6 +145,8 @@ class _DrawingPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          _MatchHud(state: state),
+          const SizedBox(height: 6),
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -162,6 +171,102 @@ class _DrawingPanel extends StatelessWidget {
           // hint wraps on narrow panels or large text scales.
           SizedBox(height: 124, child: _PredictionPicker(state: state)),
         ],
+      ),
+    );
+  }
+}
+
+/// Warm heart fill for remaining base lives.
+const Color _lifeColor = Color(0xFFE06A5E);
+
+/// Base lives plus the wave counter, always visible above the canvas.
+///
+/// Waves start and chain automatically; the HUD only reports progress.
+class _MatchHud extends StatelessWidget {
+  const _MatchHud({required this.state});
+
+  final GameSessionState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = state.isLost
+        ? 'Base lost'
+        : state.wave == 0
+        ? 'Get ready'
+        : 'Wave ${state.wave}';
+
+    return Row(
+      key: const Key('match_hud'),
+      children: [
+        for (var i = 0; i < initialBaseLives; i++)
+          Icon(
+            i < state.lives ? Icons.favorite : Icons.favorite_border,
+            key: Key('match_life_$i'),
+            size: 15,
+            color: i < state.lives ? _lifeColor : MatchPalette.textMuted,
+          ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Text(
+              label,
+              key: const Key('match_wave_label'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: MatchPalette.textMuted,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.3,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Covers the battlefield once the base falls; the match is over until the
+/// player starts a new one.
+class _DefeatOverlay extends StatelessWidget {
+  const _DefeatOverlay();
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: const Color(0xB31E2430),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Base destroyed',
+              key: Key('match_defeat_banner'),
+              style: TextStyle(
+                color: MatchPalette.textPrimary,
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.4,
+              ),
+            ),
+            const SizedBox(height: 10),
+            ElevatedButton(
+              key: const Key('match_play_again'),
+              onPressed: context.read<GameSessionCubit>().restartMatch,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: MatchPalette.accent,
+                foregroundColor: MatchPalette.ink,
+                textStyle: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              child: const Text('Play again'),
+            ),
+          ],
+        ),
       ),
     );
   }
