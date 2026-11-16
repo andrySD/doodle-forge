@@ -16,7 +16,7 @@ const double defaultTowerRange = 260;
 const double defaultFireInterval = 1.0;
 
 /// World units per second a tower projectile flies.
-const double defaultProjectileSpeed = 620;
+const double defaultProjectileSpeed = 320;
 
 /// Roles that shoot at enemies walking the path.
 bool roleAttacks(DoodleRole role) =>
@@ -189,6 +189,10 @@ class TowerCombatLayer extends PositionComponent
 /// It lives inside the battlefield subtree so it draws with the board; it
 /// only removes itself when it hits, when the target is gone, or when the
 /// match ends.
+///
+/// The shot is deliberately oversized and leaves an ink trail: in world
+/// units one tile is only 72, so a physically small ball reads as nothing
+/// on a phone screen.
 class TowerProjectile extends PositionComponent {
   TowerProjectile({
     required Vector2 from,
@@ -206,8 +210,11 @@ class TowerProjectile extends PositionComponent {
   /// Draw priority of every shot, above scenery and board entities.
   static const int projectilePriority = 900;
 
-  /// Radius of the ink ball.
-  static const double radius = 4.5;
+  /// Radius of the ball, in world units.
+  static const double radius = 6.5;
+
+  /// Length of the ink trail left behind the ball, in world units.
+  static const double trailLength = 18;
 
   final WalkingEnemy target;
 
@@ -218,6 +225,9 @@ class TowerProjectile extends PositionComponent {
   final VoidCallback onHit;
 
   bool _spent = false;
+
+  /// Flight direction, kept for the trail.
+  Vector2 _direction = Vector2(1, 0);
 
   /// Whether the shot already landed or fizzled and left the tree.
   bool get isSpent => _spent;
@@ -246,18 +256,37 @@ class TowerProjectile extends PositionComponent {
       return;
     }
 
-    position += delta / distance * step;
+    _direction = delta / distance;
+    position += _direction * step;
     priority = projectilePriority;
   }
 
   @override
   void render(Canvas canvas) {
     final center = Offset(size.x / 2, size.y / 2);
-    canvas.drawCircle(center, radius, Paint()..color = WalkingEnemy.ink);
+    final tail =
+        center -
+        Offset(_direction.x, _direction.y) * (radius + trailLength);
+
+    // Ink trail, so the shot reads as a flight and not a dot.
+    canvas.drawLine(
+      tail,
+      center,
+      Paint()
+        ..color = const Color(0x802A3142)
+        ..strokeWidth = radius * 0.9
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Parchment ball with an ink outline: high contrast on the grass.
+    canvas.drawCircle(center, radius, Paint()..color = WalkingEnemy.paper);
     canvas.drawCircle(
-      Offset(center.dx - radius * 0.3, center.dy - radius * 0.3),
-      radius * 0.35,
-      Paint()..color = WalkingEnemy.paper,
+      center,
+      radius,
+      Paint()
+        ..color = WalkingEnemy.ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2,
     );
   }
 }

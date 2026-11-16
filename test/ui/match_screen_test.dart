@@ -1,10 +1,12 @@
 import 'dart:typed_data';
 
+import 'package:doodle_forge/game/doodle_forge_game.dart';
 import 'package:doodle_forge/game/game_session.dart';
 import 'package:doodle_forge/game/map_layout.dart';
 import 'package:doodle_forge/game/stroke_store.dart';
 import 'package:doodle_forge/recognition/quickdraw_classifier.dart';
 import 'package:doodle_forge/ui/match_screen.dart';
+import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -38,6 +40,18 @@ class _SeededSessionCubit extends GameSessionCubit {
   _SeededSessionCubit({required GameSessionState initial, StrokeStore? strokes})
     : super(classifier: _FakeClassifier(), strokes: strokes ?? StrokeStore()) {
     emit(initial);
+  }
+}
+
+/// Stub classifier whose top pick is a cannon (an attack tower).
+class _CannonClassifier extends _FakeClassifier {
+  @override
+  List<Prediction> predict(Float32List pixels, {int topK = 3}) {
+    return const [
+      Prediction(label: 'cannon', confidence: 0.92),
+      Prediction(label: 'sword', confidence: 0.05),
+      Prediction(label: 'circle', confidence: 0.02),
+    ].take(topK).toList(growable: false);
   }
 }
 
@@ -344,5 +358,61 @@ void main() {
     ]);
     expect(cubit.state.prediction, isNull);
     expect(strokes.hasStrokes, isFalse);
+  });
+
+  testWidgets('slice works end to end: draw, place, wave, result', (
+    tester,
+  ) async {
+    final cubit = GameSessionCubit(
+      classifier: _CannonClassifier(),
+      strokes: StrokeStore(),
+      matchWaves: 1,
+    );
+    addTearDown(cubit.close);
+    await cubit.loadModel();
+
+    await pumpMatch(tester, surface: const Size(800, 360), cubit: cubit);
+
+    // Draw a doodle and let the idle timer recognize it.
+    cubit.strokes.startStroke(const Offset(10, 10));
+    cubit.strokes.extendStroke(const Offset(60, 60));
+    cubit.strokes.endStroke();
+    cubit.onStrokeEnd();
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump();
+    expect(cubit.state.phase, RoundPhase.result);
+
+    // Pick the pad, then confirm the cannon on it.
+    cubit.selectCell(_pad);
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('match_picker_option_0')));
+    await tester.pump();
+    expect(cubit.state.placements[_pad], 'cannon');
+
+    final game =
+        tester.widget<GameWidget>(find.byKey(const Key('match_map'))).game!
+            as DoodleForgeGame;
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await tester.pump();
+    game.pauseEngine();
+    game.update(0);
+
+    expect(game.towerCombat.towerCells, contains(_pad));
+
+    // Run the match clock: the automatic wave walks into the cannon.
+    var sawShot = false;
+    for (var i = 0; i < 30 * 30 && !cubit.state.isOver; i++) {
+      game.update(1 / 30);
+      if (game.towerCombat.projectiles.isNotEmpty) sawShot = true;
+    }
+    await tester.pump();
+
+    expect(sawShot, isTrue, reason: 'the cannon never fired');
+    expect(cubit.state.lives, initialBaseLives);
+    expect(cubit.state.isWon, isTrue);
+    expect(find.byKey(const Key('match_victory_banner')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

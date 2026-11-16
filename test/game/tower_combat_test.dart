@@ -32,8 +32,10 @@ class _FakeClassifier implements QuickDrawClassifier {
 }
 
 class _SeededSessionCubit extends GameSessionCubit {
-  _SeededSessionCubit({GameSessionState initial = const GameSessionState()})
-    : super(classifier: _FakeClassifier(), strokes: StrokeStore()) {
+  _SeededSessionCubit({
+    GameSessionState initial = const GameSessionState(),
+    super.matchWaves = defaultMatchWaves,
+  }) : super(classifier: _FakeClassifier(), strokes: StrokeStore()) {
     emit(initial);
   }
 }
@@ -147,6 +149,7 @@ void main() {
         lives: 3,
         placements: {const GridPoint(10, 3): 'cannon'},
       ),
+      matchWaves: 1,
     );
     addTearDown(cubit.close);
     final (game, layer) = await pumpGame(

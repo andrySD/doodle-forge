@@ -15,9 +15,9 @@ const int initialBaseLives = 5;
 
 /// Waves a fresh match must clear to win.
 ///
-/// The playable slice is one short wave: kill every enemy before the base
-/// runs out of lives.
-const int defaultMatchWaves = 1;
+/// A short assault: three waves of [defaultWaveSize] enemies, with the
+/// documented quiet time between them so the player can draw and place.
+const int defaultMatchWaves = 3;
 
 class GameSessionState {
   const GameSessionState({

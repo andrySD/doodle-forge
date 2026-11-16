@@ -21,10 +21,10 @@ const double defaultSpawnInterval = 1.3;
 const double defaultEnemySpeed = 140;
 
 /// Delay after the battlefield mounts before the first wave walks in.
-const double defaultFirstWaveDelay = 2.0;
+const double defaultFirstWaveDelay = 5.0;
 
 /// Quiet time between a cleared wave and the next one.
-const double defaultWaveInterval = 4.0;
+const double defaultWaveInterval = 6.0;
 
 /// Walks a polyline at a constant speed.
 ///

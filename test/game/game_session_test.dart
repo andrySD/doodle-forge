@@ -315,6 +315,14 @@ void main() {
     addTearDown(cubit.close);
 
     expect(cubit.state.isWon, isFalse);
+    expect(defaultMatchWaves, greaterThan(1));
+
+    // A short assault: clear every required wave.
+    for (var i = 0; i < defaultMatchWaves - 1; i++) {
+      cubit.startWave();
+      cubit.waveCleared();
+      expect(cubit.state.isWon, isFalse, reason: 'wave ${cubit.state.wave}');
+    }
 
     cubit.startWave();
     cubit.waveCleared();
@@ -325,8 +333,9 @@ void main() {
     expect(cubit.state.lives, initialBaseLives);
 
     // A won match never spawns another wave and cannot lose lives.
+    final wonWave = cubit.state.wave;
     cubit.startWave();
-    expect(cubit.state.wave, 1);
+    expect(cubit.state.wave, wonWave);
     cubit.enemyReachedBase();
     expect(cubit.state.lives, initialBaseLives);
   });
@@ -338,8 +347,10 @@ void main() {
     );
     addTearDown(cubit.close);
 
-    cubit.startWave();
-    cubit.waveCleared();
+    for (var i = 0; i < defaultMatchWaves; i++) {
+      cubit.startWave();
+      cubit.waveCleared();
+    }
     expect(cubit.state.isWon, isTrue);
 
     cubit.restartMatch();
