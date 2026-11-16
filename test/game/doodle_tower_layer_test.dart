@@ -4,6 +4,7 @@ import 'package:doodle_forge/game/battlefield_map.dart';
 import 'package:doodle_forge/game/doodle_forge_game.dart';
 import 'package:doodle_forge/game/game_session.dart';
 import 'package:doodle_forge/game/landing_dust.dart';
+import 'package:doodle_forge/game/map_geometry.dart';
 import 'package:doodle_forge/game/map_layout.dart';
 import 'package:doodle_forge/game/stroke_store.dart';
 import 'package:doodle_forge/recognition/quickdraw_classifier.dart';
@@ -130,7 +131,9 @@ void main() {
     await waitForTower(tester, game, layer, _pad);
 
     final map = _mapOf(game);
-    final rest = map.worldCellCenter(_pad) + DoodleTowerLayer.restOffset;
+    final rest = map.cellCenter(_pad) + DoodleTowerLayer.restOffset;
+    // Tower sprites live in the board tree so iso depth sorts them.
+    expect(layer.spriteAt(_pad)!.parent, same(map));
     expect(layer.spriteAt(_pad)!.position.x, closeTo(rest.x, 1e-3));
 
     _advance(game, DoodleTowerLayer.dropDuration);
@@ -138,6 +141,10 @@ void main() {
     await tester.pump();
 
     expect(layer.spriteAt(_pad)!.position.y, closeTo(rest.y, 1.5));
+    expect(
+      layer.spriteAt(_pad)!.priority,
+      (_pad.row + _pad.col) * MapGeometry.depthPriorityStep + 1,
+    );
   });
 
   testWidgets('placing on another pad keeps the previous tower', (
@@ -171,12 +178,12 @@ void main() {
     // The first tower is untouched.
     expect(
       layer.spriteAt(_pad)!.position.y,
-      closeTo(map.worldCellCenter(_pad).y + DoodleTowerLayer.restOffset.y, 1.5),
+      closeTo(map.cellCenter(_pad).y + DoodleTowerLayer.restOffset.y, 1.5),
     );
     expect(
       layer.spriteAt(_otherPad)!.position.y,
       lessThan(
-        map.worldCellCenter(_otherPad).y + DoodleTowerLayer.restOffset.y - 50,
+        map.cellCenter(_otherPad).y + DoodleTowerLayer.restOffset.y - 50,
       ),
       reason: 'the new tower drops from above',
     );
@@ -247,8 +254,7 @@ void main() {
     final layer = _layerOf(game);
     await waitForTower(tester, game, layer, _pad);
 
-    final rest =
-        _mapOf(game).worldCellCenter(_pad) + DoodleTowerLayer.restOffset;
+    final rest = _mapOf(game).cellCenter(_pad) + DoodleTowerLayer.restOffset;
     expect(layer.spriteAt(_pad)!.position.y, lessThan(rest.y - 50));
     expect(layer.dustPuffs, isEmpty);
   });
@@ -273,8 +279,7 @@ void main() {
     game.update(0);
     await tester.pump();
 
-    final rest =
-        _mapOf(game).worldCellCenter(_pad) + DoodleTowerLayer.restOffset;
+    final rest = _mapOf(game).cellCenter(_pad) + DoodleTowerLayer.restOffset;
     expect(layer.spriteAt(_pad)!.position.y, closeTo(rest.y, 1.5));
     expect(layer.dustPuffs, isNotEmpty);
 
@@ -334,8 +339,7 @@ void main() {
 
     await confirm(tester, cubit, 1);
     await waitForTower(tester, game, layer, _pad);
-    final rest =
-        _mapOf(game).worldCellCenter(_pad) + DoodleTowerLayer.restOffset;
+    final rest = _mapOf(game).cellCenter(_pad) + DoodleTowerLayer.restOffset;
     expect(layer.spriteAt(_pad)!.position.y, lessThan(rest.y - 50));
 
     _advance(game, 0.05);
@@ -363,8 +367,7 @@ void main() {
     await waitForTower(tester, game, layer, _pad);
 
     game.update(2);
-    final rest =
-        _mapOf(game).worldCellCenter(_pad) + DoodleTowerLayer.restOffset;
+    final rest = _mapOf(game).cellCenter(_pad) + DoodleTowerLayer.restOffset;
     expect(layer.spriteAt(_pad)!.position.y, lessThan(rest.y - 50));
   });
 

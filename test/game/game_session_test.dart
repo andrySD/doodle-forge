@@ -231,6 +231,111 @@ void main() {
     expect(cubit.state.placements[const GridPoint(11, 9)], 'square');
   });
 
+  test('startWave begins a wave once and ignores repeat starts', () {
+    final cubit = GameSessionCubit(
+      classifier: _FakeClassifier(),
+      strokes: StrokeStore(),
+    );
+    addTearDown(cubit.close);
+
+    expect(cubit.state.wave, 0);
+    expect(cubit.state.waveActive, isFalse);
+    expect(cubit.state.lives, initialBaseLives);
+
+    cubit.startWave();
+    expect(cubit.state.wave, 1);
+    expect(cubit.state.waveActive, isTrue);
+
+    cubit.startWave();
+    expect(cubit.state.wave, 1);
+  });
+
+  test('enemyReachedBase costs one life per enemy while a wave runs', () {
+    final cubit = GameSessionCubit(
+      classifier: _FakeClassifier(),
+      strokes: StrokeStore(),
+    );
+    addTearDown(cubit.close);
+
+    // No wave yet: a stray report must not touch the base.
+    cubit.enemyReachedBase();
+    expect(cubit.state.lives, initialBaseLives);
+
+    cubit.startWave();
+    cubit.enemyReachedBase();
+    expect(cubit.state.lives, initialBaseLives - 1);
+    expect(cubit.state.isLost, isFalse);
+
+    for (var i = 1; i < initialBaseLives; i++) {
+      cubit.enemyReachedBase();
+    }
+    expect(cubit.state.lives, 0);
+    expect(cubit.state.isLost, isTrue);
+    expect(cubit.state.waveActive, isFalse);
+  });
+
+  test('lives never drop below zero', () {
+    final cubit = GameSessionCubit(
+      classifier: _FakeClassifier(),
+      strokes: StrokeStore(),
+    );
+    addTearDown(cubit.close);
+
+    cubit.startWave();
+    for (var i = 0; i < initialBaseLives + 3; i++) {
+      cubit.enemyReachedBase();
+    }
+    expect(cubit.state.lives, 0);
+  });
+
+  test('waveCleared ends the wave and allows the next one', () {
+    final cubit = GameSessionCubit(
+      classifier: _FakeClassifier(),
+      strokes: StrokeStore(),
+    );
+    addTearDown(cubit.close);
+
+    cubit.startWave();
+    cubit.waveCleared();
+
+    expect(cubit.state.waveActive, isFalse);
+    expect(cubit.state.lives, initialBaseLives);
+
+    cubit.startWave();
+    expect(cubit.state.wave, 2);
+  });
+
+  test('restartMatch restores lives and clears the board', () async {
+    final strokes = StrokeStore();
+    final cubit = GameSessionCubit(
+      classifier: _FakeClassifier(),
+      strokes: strokes,
+    );
+    addTearDown(cubit.close);
+    await cubit.loadModel();
+
+    _paintStroke(strokes);
+    await cubit.recognize();
+    cubit.selectCell(const GridPoint(10, 3));
+    cubit.selectCandidate(0);
+
+    cubit.startWave();
+    for (var i = 0; i < initialBaseLives; i++) {
+      cubit.enemyReachedBase();
+    }
+    expect(cubit.state.isLost, isTrue);
+
+    cubit.restartMatch();
+
+    expect(cubit.state.lives, initialBaseLives);
+    expect(cubit.state.isLost, isFalse);
+    expect(cubit.state.wave, 0);
+    expect(cubit.state.waveActive, isFalse);
+    expect(cubit.state.placements, isEmpty);
+    expect(cubit.state.selectedCell, isNull);
+    expect(cubit.state.run, 1);
+  });
+
   test('recognition keeps the selected pad and placed towers', () async {
     final strokes = StrokeStore();
     final cubit = GameSessionCubit(

@@ -28,16 +28,9 @@ const int terrainPriority = -1000;
 
 /// Draw priority of the ambient mote layer among the map's children.
 ///
-/// Above every decoration, still below `DoodleTowerLayer` (priority 100)
-/// because the whole map subtree draws under it.
-const int ambientMotePriority = 90;
-
-/// Draw priority of the selected-pad ring among the map's children.
-///
-/// Above the pad accent, scenery and motes so the player always sees the
-/// chosen drop spot; still under the tower slot, which draws on top of the
-/// whole map.
-const int selectionRingPriority = 95;
+/// Above every decoration and board entity: it is airborne dust.
+/// Above every board child, including far-off scenery.
+const int ambientMotePriority = 1000;
 
 /// Vertical offset from the cell center to a decoration's feet, in world
 /// units: a partial tile down, so sprites stand on the ground instead of
@@ -129,6 +122,8 @@ class BattlefieldMap extends PositionComponent
   AmbientMotes? get ambientMotes => _ambientMotes;
 
   /// Gold ring on the pad the player selected, or null when none is selected.
+  ///
+  /// Drawn just above the pad accent and below any entity on the cell.
   MapSelectionComponent? get selection => _selection;
 
   /// Whether every layer is mounted.
@@ -216,8 +211,8 @@ class BattlefieldMap extends PositionComponent
     _terrain = terrain;
     await add(terrain);
 
-    // Accents first, then decor: both draw at cell priority + 1, so the
-    // spawn/base decor stays on top of its accent ring.
+    // Accents first (flat decals), then decor: the spawn/base decor stands
+    // on its cell and draws above the accent ring.
     for (final pad in layout.towerPads) {
       await _addAccent(
         kind: MapAccentKind.towerPad,
@@ -322,6 +317,8 @@ class BattlefieldMap extends PositionComponent
       cell: cell,
       sprite: sprite,
       position: cellCenter(cell),
+      // Above the pad accent, still below any entity on the cell.
+      priority: (cell.row + cell.col) * MapGeometry.depthPriorityStep,
     );
     _selection = selectionRing;
     add(selectionRing);
@@ -376,7 +373,8 @@ class BattlefieldMap extends PositionComponent
       ringTint: ringTint,
       sprite: sprite,
       position: cellCenter(cell),
-      priority: cell.row + cell.col + 1,
+      // Flat decal: one slot below anything standing on its cell.
+      priority: (cell.row + cell.col) * MapGeometry.depthPriorityStep - 1,
     );
     _accents.add(marker);
     await add(marker);
@@ -393,7 +391,7 @@ class BattlefieldMap extends PositionComponent
       sprite: sprite,
       position: cellCenter(cell),
       // One priority above its cell so the decor draws on top of the path.
-      priority: cell.row + cell.col + 1,
+      priority: (cell.row + cell.col) * MapGeometry.depthPriorityStep + 1,
     );
     _decorTiles.add(tile);
     await add(tile);
@@ -407,9 +405,9 @@ class BattlefieldMap extends PositionComponent
       spot: spot,
       sprite: sprite,
       position: decorationAnchor(spot),
-      // Same cell priority as its cell: added after the terrain, it draws
-      // above own ground and below every cell in front of it.
-      priority: spot.cell.row + spot.cell.col,
+      // Sorted by its ground anchor, like every other standing entity.
+      priority:
+          (spot.cell.row + spot.cell.col) * MapGeometry.depthPriorityStep + 1,
     );
     _decorations.add(decoration);
     await add(decoration);
@@ -509,6 +507,7 @@ class MapSelectionComponent extends SpriteComponent {
     required this.cell,
     required Sprite sprite,
     required Vector2 position,
+    required int priority,
   }) : super(
          sprite: sprite,
          // A little larger than the tile so the highlight reads as a marker
@@ -516,7 +515,7 @@ class MapSelectionComponent extends SpriteComponent {
          size: Vector2.all(BattlefieldMap.tileSize * 1.15),
          anchor: Anchor.center,
          position: position,
-         priority: selectionRingPriority,
+         priority: priority,
          paint: Paint()..filterQuality = FilterQuality.none,
        );
 

@@ -59,4 +59,28 @@ class MapGeometry {
     ((layout.cols - 1) - (layout.rows - 1)) / 2 * isoHalfW,
     ((layout.cols - 1) + (layout.rows - 1)) / 2 * isoHalfH,
   );
+
+  /// Isometric depth of a map-local point: the (col + row) band it sits in.
+  static int depthAt(Vector2 mapLocal) => (mapLocal.y / isoHalfH).round();
+
+  /// Priority slots per depth band.
+  ///
+  /// Two slots per band leave room for flat ground decals (pad accent and
+  /// selection ring) between two bands of standing entities.
+  static const int depthPriorityStep = 2;
+
+  /// Draw priority of something standing on a map-local point.
+  ///
+  /// Sorting is by the ground anchor, never by the sprite's bounding box:
+  /// a tall tower whose art reaches lower on screen must not jump in front
+  /// of an enemy that is really one cell closer to the viewer.
+  static int depthPriority(Vector2 mapLocal) =>
+      depthAt(mapLocal) * depthPriorityStep + 1;
+
+  /// World-space position of a cell center.
+  ///
+  /// Only for code outside the battlefield subtree; children of the map
+  /// (towers, walking enemies) use map-local [cellCenter] instead.
+  static Vector2 worldCellCenter(GridPoint cell, MapLayout layout) =>
+      cellCenter(cell) - boardCenter(layout);
 }
