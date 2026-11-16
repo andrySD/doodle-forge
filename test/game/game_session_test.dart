@@ -292,6 +292,7 @@ void main() {
     final cubit = GameSessionCubit(
       classifier: _FakeClassifier(),
       strokes: StrokeStore(),
+      matchWaves: 2,
     );
     addTearDown(cubit.close);
 
@@ -300,9 +301,53 @@ void main() {
 
     expect(cubit.state.waveActive, isFalse);
     expect(cubit.state.lives, initialBaseLives);
+    expect(cubit.state.isWon, isFalse);
 
     cubit.startWave();
     expect(cubit.state.wave, 2);
+  });
+
+  test('clearing the last wave wins the match', () {
+    final cubit = GameSessionCubit(
+      classifier: _FakeClassifier(),
+      strokes: StrokeStore(),
+    );
+    addTearDown(cubit.close);
+
+    expect(cubit.state.isWon, isFalse);
+
+    cubit.startWave();
+    cubit.waveCleared();
+
+    expect(cubit.state.isWon, isTrue);
+    expect(cubit.state.isOver, isTrue);
+    expect(cubit.state.waveActive, isFalse);
+    expect(cubit.state.lives, initialBaseLives);
+
+    // A won match never spawns another wave and cannot lose lives.
+    cubit.startWave();
+    expect(cubit.state.wave, 1);
+    cubit.enemyReachedBase();
+    expect(cubit.state.lives, initialBaseLives);
+  });
+
+  test('restartMatch clears a won match', () {
+    final cubit = GameSessionCubit(
+      classifier: _FakeClassifier(),
+      strokes: StrokeStore(),
+    );
+    addTearDown(cubit.close);
+
+    cubit.startWave();
+    cubit.waveCleared();
+    expect(cubit.state.isWon, isTrue);
+
+    cubit.restartMatch();
+
+    expect(cubit.state.isWon, isFalse);
+    expect(cubit.state.isOver, isFalse);
+    expect(cubit.state.wave, 0);
+    expect(cubit.state.lives, initialBaseLives);
   });
 
   test('restartMatch restores lives and clears the board', () async {

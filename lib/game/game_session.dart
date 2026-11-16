@@ -13,6 +13,12 @@ enum RoundPhase { loading, ready, recognizing, result }
 /// Base lives a fresh match starts with.
 const int initialBaseLives = 5;
 
+/// Waves a fresh match must clear to win.
+///
+/// The playable slice is one short wave: kill every enemy before the base
+/// runs out of lives.
+const int defaultMatchWaves = 1;
+
 class GameSessionState {
   const GameSessionState({
     this.phase = RoundPhase.loading,
@@ -23,6 +29,7 @@ class GameSessionState {
     this.lives = initialBaseLives,
     this.wave = 0,
     this.waveActive = false,
+    this.won = false,
     this.run = 0,
     this.error,
   });
@@ -55,6 +62,12 @@ class GameSessionState {
   /// Whether a wave is spawning or walking towards the base.
   final bool waveActive;
 
+  /// Whether the last required wave was cleared while the base still stood.
+  ///
+  /// The match is over on a win; only [GameSessionCubit.restartMatch] puts the
+  /// board back in play.
+  final bool won;
+
   /// Match generation. Bumped by a restart so the board can drop every
   /// enemy of the previous run.
   final int run;
@@ -62,6 +75,12 @@ class GameSessionState {
 
   /// Whether the base fell; the match is over until a restart.
   bool get isLost => lives <= 0;
+
+  /// Whether the last required wave was cleared.
+  bool get isWon => won;
+
+  /// Whether the match is over, won or lost.
+  bool get isOver => won || isLost;
 
   GameSessionState copyWith({
     RoundPhase? phase,
@@ -72,6 +91,7 @@ class GameSessionState {
     int? lives,
     int? wave,
     bool? waveActive,
+    bool? won,
     int? run,
     String? error,
     bool clearCandidates = false,
@@ -90,6 +110,7 @@ class GameSessionState {
       lives: lives ?? this.lives,
       wave: wave ?? this.wave,
       waveActive: waveActive ?? this.waveActive,
+      won: won ?? this.won,
       run: run ?? this.run,
       error: clearError ? null : (error ?? this.error),
     );
@@ -102,6 +123,7 @@ class GameSessionCubit extends Cubit<GameSessionState> {
     required this.strokes,
     this.layout = MapLayout.v1,
     this.idleDelay = const Duration(milliseconds: 850),
+    this.matchWaves = defaultMatchWaves,
   }) : super(const GameSessionState());
 
   final QuickDrawClassifier classifier;
@@ -109,6 +131,9 @@ class GameSessionCubit extends Cubit<GameSessionState> {
 
   /// Grid that decides which cells accept a tower.
   final MapLayout layout;
+
+  /// Waves cleared with the base still standing win the match.
+  final int matchWaves;
 
   /// After this idle with no new paint: recognize, then wipe the canvas.
   final Duration idleDelay;
@@ -135,9 +160,9 @@ class GameSessionCubit extends Cubit<GameSessionState> {
   }
 
   /// Releases the next enemy wave. Ignored while a wave runs or after the
-  /// base fell.
+  /// match is over.
   void startWave() {
-    if (state.isLost || state.waveActive) return;
+    if (state.isOver || state.waveActive) return;
     emit(state.copyWith(wave: state.wave + 1, waveActive: true));
   }
 
@@ -150,9 +175,17 @@ class GameSessionCubit extends Cubit<GameSessionState> {
   }
 
   /// Every enemy of the wave is gone and the base still stands.
+  ///
+  /// Clearing the last required wave wins the match; earlier waves just end
+  /// so the wave layer can chain the next one.
   void waveCleared() {
-    if (!state.waveActive || state.isLost) return;
-    emit(state.copyWith(waveActive: false));
+    if (!state.waveActive || state.isOver) return;
+    emit(
+      state.copyWith(
+        waveActive: false,
+        won: state.wave >= matchWaves,
+      ),
+    );
   }
 
   /// Resets the match: full base, no waves, empty board. The run counter
@@ -163,6 +196,7 @@ class GameSessionCubit extends Cubit<GameSessionState> {
         lives: initialBaseLives,
         wave: 0,
         waveActive: false,
+        won: false,
         run: state.run + 1,
         placements: const {},
         clearSelectedCell: true,

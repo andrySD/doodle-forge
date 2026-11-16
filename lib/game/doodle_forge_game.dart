@@ -16,6 +16,7 @@ import 'landing_dust.dart';
 import 'map_geometry.dart';
 import 'map_layout.dart';
 import 'map_terrain.dart';
+import 'tower_combat.dart';
 
 class DoodleForgeGame extends FlameGame {
   DoodleForgeGame({
@@ -27,6 +28,8 @@ class DoodleForgeGame extends FlameGame {
     this.firstWaveDelay = defaultFirstWaveDelay,
     this.waveInterval = defaultWaveInterval,
     this.enemySpeed = defaultEnemySpeed,
+    this.towerRange = defaultTowerRange,
+    this.towerFireInterval = defaultFireInterval,
   });
 
   final GameSessionCubit sessionCubit;
@@ -52,6 +55,12 @@ class DoodleForgeGame extends FlameGame {
   /// Enemy walking speed along the route, in world units per second.
   final double enemySpeed;
 
+  /// World distance every placed attack tower reaches.
+  final double towerRange;
+
+  /// Seconds an attack tower waits between two shots.
+  final double towerFireInterval;
+
   /// The map board. Held as a field so the camera can fit to it before the
   /// component tree is mounted.
   late final BattlefieldMap _battlefield = BattlefieldMap(
@@ -73,6 +82,18 @@ class DoodleForgeGame extends FlameGame {
     waveInterval: waveInterval,
     speed: enemySpeed,
   );
+
+  /// Shoots at enemies in range from every placed attack tower.
+  late final TowerCombatLayer _towerCombat = TowerCombatLayer(
+    range: towerRange,
+    fireInterval: towerFireInterval,
+  );
+
+  /// Layer that owns enemy spawning and resolution.
+  EnemyWaveLayer get enemyWave => _enemyWave;
+
+  /// Layer that fires from placed attack towers.
+  TowerCombatLayer get towerCombat => _towerCombat;
 
   @override
   Color backgroundColor() => MapTerrain.grassBase;
@@ -104,7 +125,7 @@ class DoodleForgeGame extends FlameGame {
     await world.add(
       FlameBlocProvider<GameSessionCubit, GameSessionState>.value(
         value: sessionCubit,
-        children: [_battlefield, DoodleTowerLayer(), _enemyWave],
+        children: [_battlefield, DoodleTowerLayer(), _enemyWave, _towerCombat],
       ),
     );
   }

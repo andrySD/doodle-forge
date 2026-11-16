@@ -289,6 +289,32 @@ void main() {
     expect(find.byKey(const Key('match_defeat_banner')), findsNothing);
   });
 
+  testWidgets('a won match shows the victory banner and play again resets', (
+    tester,
+  ) async {
+    final cubit = _SeededSessionCubit(
+      initial: const GameSessionState(
+        phase: RoundPhase.ready,
+        wave: 1,
+        won: true,
+      ),
+    );
+    addTearDown(cubit.close);
+
+    await pumpMatch(tester, surface: const Size(800, 360), cubit: cubit);
+
+    expect(find.byKey(const Key('match_victory_banner')), findsOneWidget);
+    expect(find.text('Victory'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const Key('match_play_again_win')));
+    await tester.pump();
+
+    expect(cubit.state.isWon, isFalse);
+    expect(cubit.state.wave, 0);
+    expect(find.byKey(const Key('match_victory_banner')), findsNothing);
+  });
+
   testWidgets('idle 850ms recognizes then clears canvas, keeps candidates', (
     tester,
   ) async {

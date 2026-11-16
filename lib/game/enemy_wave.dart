@@ -7,6 +7,7 @@ import 'package:flutter/painting.dart';
 
 import 'doodle_forge_game.dart';
 import 'game_session.dart';
+import 'landing_dust.dart';
 import 'map_geometry.dart';
 import 'map_layout.dart';
 
@@ -103,8 +104,8 @@ class PathFollower {
 /// Releases enemy waves and walks them along the documented map routes.
 ///
 /// Gameplay truth stays in [GameSessionCubit]: this layer only spawns the
-/// walkers a wave asks for, reports every enemy reaching the base, and
-/// clears the field when the match is lost or restarted.
+/// walkers a wave asks for, reports every enemy reaching the base or dying
+/// on the path, and clears the field when the match ends or restarts.
 ///
 /// Walkers are children of [BattlefieldMap], so their isometric depth
 /// priority sorts them against scenery and towers instead of a fixed layer.
@@ -173,14 +174,14 @@ class EnemyWaveLayer extends PositionComponent
       _untilNextSpawn = 0;
       _untilNextWave = firstWaveDelay;
     }
-    if (state.isLost) _clearField();
+    if (state.isOver) _clearField();
   }
 
   @override
   void update(double dt) {
     super.update(dt);
     final state = game.sessionCubit.state;
-    if (state.isLost) return;
+    if (state.isOver) return;
 
     // A new wave number resets the spawn bookkeeping synchronously, before
     // any enemy of it is released (the bloc listener is async).
@@ -238,6 +239,24 @@ class EnemyWaveLayer extends PositionComponent
     if (_resolved >= waveSize) cubit.waveCleared();
   }
 
+  /// Removes [enemy] from the field after a tower shot killed it.
+  ///
+  /// Mirrors [_onReachedBase]: the wave is resolved once every enemy of it
+  /// was killed or reached the base, so the base losing no lives at all
+  /// still counts as a cleared wave.
+  void defeatEnemy(WalkingEnemy enemy) {
+    if (!_alive.remove(enemy)) return;
+    _resolved++;
+
+    final at = enemy.position.clone();
+    final burst = landingDust(position: at);
+    burst.priority = enemy.priority + 1;
+    game.battlefield.add(burst);
+    enemy.defeat();
+
+    if (_resolved >= waveSize) game.sessionCubit.waveCleared();
+  }
+
   void _clearField() {
     if (_alive.isEmpty) return;
     for (final enemy in _alive.toList()) {
@@ -289,19 +308,33 @@ class WalkingEnemy extends PositionComponent {
 
   double _walked = 0;
   bool _arrived = false;
+  bool _defeated = false;
 
   /// Distance walked so far, in world units; drives the walk cycle.
   @visibleForTesting
   double get walkedDistance => _walked;
 
+  /// Whether the enemy left the field, by reaching the base or by dying.
+  bool get isDone => _arrived || _defeated;
+
   /// Current walk-cycle phase, in radians.
   @visibleForTesting
   double get walkPhase => _walked / strideLength * math.pi * 2;
 
+  /// Stops the walk and leaves the field after a tower shot killed it.
+  ///
+  /// The wave layer keeps the resolved-enemy bookkeeping; this only ends the
+  /// walker's own lifecycle.
+  void defeat() {
+    if (isDone) return;
+    _defeated = true;
+    removeFromParent();
+  }
+
   @override
   void update(double dt) {
     super.update(dt);
-    if (_arrived) return;
+    if (isDone) return;
 
     final arrived = follower.advance(dt);
     _walked += dt * follower.speed;
