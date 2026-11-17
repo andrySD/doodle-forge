@@ -28,7 +28,7 @@ class DoodleForgeGame extends FlameGame {
     this.firstWaveDelay = defaultFirstWaveDelay,
     this.waveInterval = defaultWaveInterval,
     this.enemySpeed = defaultEnemySpeed,
-    this.towerRange = defaultTowerRange,
+    this.towerRangeCells = defaultTowerRangeCells,
     this.towerFireInterval = defaultFireInterval,
   });
 
@@ -55,8 +55,8 @@ class DoodleForgeGame extends FlameGame {
   /// Enemy walking speed along the route, in world units per second.
   final double enemySpeed;
 
-  /// World distance every placed attack tower reaches.
-  final double towerRange;
+  /// Grid-cell distance every placed attack tower reaches.
+  final double towerRangeCells;
 
   /// Seconds an attack tower waits between two shots.
   final double towerFireInterval;
@@ -85,7 +85,7 @@ class DoodleForgeGame extends FlameGame {
 
   /// Shoots at enemies in range from every placed attack tower.
   late final TowerCombatLayer _towerCombat = TowerCombatLayer(
-    range: towerRange,
+    rangeCells: towerRangeCells,
     fireInterval: towerFireInterval,
   );
 

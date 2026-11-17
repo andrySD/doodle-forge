@@ -7,10 +7,16 @@ import 'doodle_forge_game.dart';
 import 'doodle_sprite_map.dart';
 import 'enemy_wave.dart';
 import 'game_session.dart';
+import 'map_geometry.dart';
 import 'map_layout.dart';
 
-/// World distance an attack tower reaches, in world units.
-const double defaultTowerRange = 260;
+/// Reach of an attack tower, measured in grid cells.
+///
+/// Deliberately a cell distance and not world units: the isometric
+/// projection compresses rows, so a world-unit radius silently covers a
+/// huge stretch of the route. 2.2 tiles keeps each pad on its own bend —
+/// about 7 path cells, never the spawn from across the board.
+const double defaultTowerRangeCells = 2.2;
 
 /// Seconds an attack tower waits between two shots.
 const double defaultFireInterval = 1.0;
@@ -25,17 +31,20 @@ bool roleAttacks(DoodleRole role) =>
 /// The closest live enemy within [range] of [from], or null.
 ///
 /// Engine-agnostic on purpose: target selection is unit-tested without a
-/// Flame game.
+/// Flame game. [from] and [positionOf] must share a coordinate space; the
+/// tower layer measures both in grid cells.
 WalkingEnemy? nearestEnemyInRange(
   Vector2 from,
   Iterable<WalkingEnemy> enemies,
-  double range,
-) {
+  double range, {
+  Vector2 Function(WalkingEnemy enemy)? positionOf,
+}) {
+  final position = positionOf ?? (enemy) => enemy.position;
   WalkingEnemy? best;
   var bestDistance = double.infinity;
   for (final enemy in enemies) {
     if (enemy.isDone) continue;
-    final distance = from.distanceTo(enemy.position);
+    final distance = from.distanceTo(position(enemy));
     if (distance > range || distance >= bestDistance) continue;
     best = enemy;
     bestDistance = distance;
@@ -53,13 +62,13 @@ class TowerCombatLayer extends PositionComponent
         HasGameReference<DoodleForgeGame>,
         FlameBlocListenable<GameSessionCubit, GameSessionState> {
   TowerCombatLayer({
-    this.range = defaultTowerRange,
+    this.rangeCells = defaultTowerRangeCells,
     this.fireInterval = defaultFireInterval,
     this.projectileSpeed = defaultProjectileSpeed,
   });
 
-  /// World distance every attack tower reaches.
-  final double range;
+  /// Grid-cell distance every attack tower reaches.
+  final double rangeCells;
 
   /// Seconds between two shots of the same tower.
   final double fireInterval;
@@ -146,15 +155,20 @@ class TowerCombatLayer extends PositionComponent
         continue;
       }
 
-      final from = game.battlefield.cellCenter(cell);
-      final target = nearestEnemyInRange(from, enemies, range);
+      final from = Vector2(cell.col.toDouble(), cell.row.toDouble());
+      final target = nearestEnemyInRange(
+        from,
+        enemies,
+        rangeCells,
+        positionOf: (enemy) => MapGeometry.cellPosition(enemy.position),
+      );
       if (target == null) {
         _cooldowns[cell] = 0;
         continue;
       }
 
       _cooldowns[cell] = fireInterval;
-      _fire(from, target);
+      _fire(game.battlefield.cellCenter(cell), target);
     }
   }
 

@@ -46,6 +46,8 @@ BattlefieldMap _mapOf(DoodleForgeGame game) =>
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  final layout = MapLayout.v1;
+
   group('nearestEnemyInRange', () {
     WalkingEnemy enemyAt(Vector2 position) {
       final follower = PathFollower(
@@ -77,6 +79,37 @@ void main() {
     });
   });
 
+  group('tower range', () {
+    Vector2 at(int col, int row) => Vector2(col.toDouble(), row.toDouble());
+
+    test('no pad reaches the spawn cell', () {
+      final spawn = at(layout.spawn.col, layout.spawn.row);
+      for (final pad in layout.towerPads) {
+        expect(
+          at(pad.col, pad.row).distanceTo(spawn),
+          greaterThan(defaultTowerRangeCells),
+          reason: 'pad $pad must not shoot enemies the moment they spawn',
+        );
+      }
+    });
+
+    test('every pad covers only a local stretch of the route', () {
+      for (final pad in layout.towerPads) {
+        final covered = layout.pathCells.where(
+          (cell) =>
+              at(pad.col, pad.row).distanceTo(at(cell.col, cell.row)) <=
+              defaultTowerRangeCells,
+        );
+        expect(covered, isNotEmpty, reason: 'pad $pad must guard a bend');
+        expect(
+          covered.length,
+          lessThan(layout.pathCells.length / 3),
+          reason: 'pad $pad must not cover a third of the route',
+        );
+      }
+    });
+  });
+
   Future<(DoodleForgeGame, EnemyWaveLayer)> pumpGame(
     WidgetTester tester, {
     required GameSessionCubit cubit,
@@ -84,7 +117,7 @@ void main() {
     double spawnInterval = 0,
     int waveSize = 1,
     double firstWaveDelay = 2.0,
-    double towerRange = defaultTowerRange,
+    double towerRangeCells = defaultTowerRangeCells,
     double fireInterval = defaultFireInterval,
   }) async {
     await tester.binding.setSurfaceSize(const Size(800, 400));
@@ -96,7 +129,7 @@ void main() {
       spawnInterval: spawnInterval,
       waveSize: waveSize,
       firstWaveDelay: firstWaveDelay,
-      towerRange: towerRange,
+      towerRangeCells: towerRangeCells,
       towerFireInterval: fireInterval,
       withAmbientMotes: false,
     );
@@ -224,7 +257,7 @@ void main() {
       cubit: cubit,
       waveSize: 1,
       speed: 600,
-      towerRange: 1,
+      towerRangeCells: 0.2,
     );
 
     cubit.startWave();
