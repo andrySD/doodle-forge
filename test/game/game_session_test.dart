@@ -292,6 +292,7 @@ void main() {
     final cubit = GameSessionCubit(
       classifier: _FakeClassifier(),
       strokes: StrokeStore(),
+      matchWaves: 2,
     );
     addTearDown(cubit.close);
 
@@ -300,9 +301,64 @@ void main() {
 
     expect(cubit.state.waveActive, isFalse);
     expect(cubit.state.lives, initialBaseLives);
+    expect(cubit.state.isWon, isFalse);
 
     cubit.startWave();
     expect(cubit.state.wave, 2);
+  });
+
+  test('clearing the last wave wins the match', () {
+    final cubit = GameSessionCubit(
+      classifier: _FakeClassifier(),
+      strokes: StrokeStore(),
+    );
+    addTearDown(cubit.close);
+
+    expect(cubit.state.isWon, isFalse);
+    expect(defaultMatchWaves, greaterThan(1));
+
+    // A short assault: clear every required wave.
+    for (var i = 0; i < defaultMatchWaves - 1; i++) {
+      cubit.startWave();
+      cubit.waveCleared();
+      expect(cubit.state.isWon, isFalse, reason: 'wave ${cubit.state.wave}');
+    }
+
+    cubit.startWave();
+    cubit.waveCleared();
+
+    expect(cubit.state.isWon, isTrue);
+    expect(cubit.state.isOver, isTrue);
+    expect(cubit.state.waveActive, isFalse);
+    expect(cubit.state.lives, initialBaseLives);
+
+    // A won match never spawns another wave and cannot lose lives.
+    final wonWave = cubit.state.wave;
+    cubit.startWave();
+    expect(cubit.state.wave, wonWave);
+    cubit.enemyReachedBase();
+    expect(cubit.state.lives, initialBaseLives);
+  });
+
+  test('restartMatch clears a won match', () {
+    final cubit = GameSessionCubit(
+      classifier: _FakeClassifier(),
+      strokes: StrokeStore(),
+    );
+    addTearDown(cubit.close);
+
+    for (var i = 0; i < defaultMatchWaves; i++) {
+      cubit.startWave();
+      cubit.waveCleared();
+    }
+    expect(cubit.state.isWon, isTrue);
+
+    cubit.restartMatch();
+
+    expect(cubit.state.isWon, isFalse);
+    expect(cubit.state.isOver, isFalse);
+    expect(cubit.state.wave, 0);
+    expect(cubit.state.lives, initialBaseLives);
   });
 
   test('restartMatch restores lives and clears the board', () async {

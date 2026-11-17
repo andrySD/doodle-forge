@@ -88,7 +88,10 @@ class _MatchViewState extends State<_MatchView> {
                                   key: const Key('match_map'),
                                 ),
                               ),
-                              if (state.isLost) const _DefeatOverlay(),
+                              if (state.isLost)
+                                const _DefeatOverlay()
+                              else if (state.isWon)
+                                const _VictoryOverlay(),
                             ],
                           ),
                         ),
@@ -191,6 +194,8 @@ class _MatchHud extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = state.isLost
         ? 'Base lost'
+        : state.isWon
+        ? 'Victory'
         : state.wave == 0
         ? 'Get ready'
         : 'Wave ${state.wave}';
@@ -254,6 +259,50 @@ class _DefeatOverlay extends StatelessWidget {
             const SizedBox(height: 10),
             ElevatedButton(
               key: const Key('match_play_again'),
+              onPressed: context.read<GameSessionCubit>().restartMatch,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: MatchPalette.accent,
+                foregroundColor: MatchPalette.ink,
+                textStyle: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              child: const Text('Play again'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Covers the battlefield once the last wave is cleared; the match is over
+/// until the player starts a new one.
+class _VictoryOverlay extends StatelessWidget {
+  const _VictoryOverlay();
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: const Color(0xB31E2430),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Wave cleared',
+              key: Key('match_victory_banner'),
+              style: TextStyle(
+                color: MatchPalette.textPrimary,
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.4,
+              ),
+            ),
+            const SizedBox(height: 10),
+            ElevatedButton(
+              key: const Key('match_play_again_win'),
               onPressed: context.read<GameSessionCubit>().restartMatch,
               style: ElevatedButton.styleFrom(
                 backgroundColor: MatchPalette.accent,

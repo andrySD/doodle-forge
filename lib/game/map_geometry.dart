@@ -26,16 +26,28 @@ class MapGeometry {
     (cell.col + cell.row) * isoHalfH,
   );
 
+  /// Inverse of [cellCenter] without rounding: the fractional grid position
+  /// of a map-local point.
+  ///
+  /// [Vector2.x] is the column axis and [Vector2.y] the row axis, so callers
+  /// can measure distances in tiles instead of screen units — the isometric
+  /// projection compresses rows to ~0.56 of a column step, which makes a
+  /// world-unit radius cover far more cells than it looks.
+  static Vector2 cellPosition(Vector2 mapLocal) {
+    final diagonal = mapLocal.x / isoHalfW; // col - row
+    final sum = mapLocal.y / isoHalfH; // col + row
+    return Vector2((diagonal + sum) / 2, (sum - diagonal) / 2);
+  }
+
   /// Grid cell under a map-local point, or null when the point falls
   /// outside the board.
   ///
   /// Inverse of [cellCenter]: rounding in the (col, row) space returns the
   /// diamond cell that contains the point.
   static GridPoint? cellAt(Vector2 mapLocal, MapLayout layout) {
-    final diagonal = mapLocal.x / isoHalfW; // col - row
-    final sum = mapLocal.y / isoHalfH; // col + row
-    final col = ((diagonal + sum) / 2).round();
-    final row = ((sum - diagonal) / 2).round();
+    final position = cellPosition(mapLocal);
+    final col = position.x.round();
+    final row = position.y.round();
     if (!layout.inBounds(col, row)) return null;
     return GridPoint(col, row);
   }
