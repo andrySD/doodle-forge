@@ -279,8 +279,7 @@ class TowerProjectile extends PositionComponent {
   void render(Canvas canvas) {
     final center = Offset(size.x / 2, size.y / 2);
     final tail =
-        center -
-        Offset(_direction.x, _direction.y) * (radius + trailLength);
+        center - Offset(_direction.x, _direction.y) * (radius + trailLength);
 
     // Ink trail, so the shot reads as a flight and not a dot.
     canvas.drawLine(

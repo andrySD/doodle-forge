@@ -180,12 +180,7 @@ class GameSessionCubit extends Cubit<GameSessionState> {
   /// so the wave layer can chain the next one.
   void waveCleared() {
     if (!state.waveActive || state.isOver) return;
-    emit(
-      state.copyWith(
-        waveActive: false,
-        won: state.wave >= matchWaves,
-      ),
-    );
+    emit(state.copyWith(waveActive: false, won: state.wave >= matchWaves));
   }
 
   /// Resets the match: full base, no waves, empty board. The run counter
