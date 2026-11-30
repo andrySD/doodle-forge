@@ -24,6 +24,12 @@ const double defaultFireInterval = 1.0;
 /// World units per second a tower projectile flies.
 const double defaultProjectileSpeed = 320;
 
+/// Damage every attack tower deals per shot.
+///
+/// A single default value for all towers in this slice; it must stay below
+/// the baseline enemy health so one shot cannot remove an enemy.
+const int defaultShotDamage = 2;
+
 /// Roles that shoot at enemies walking the path.
 bool roleAttacks(DoodleRole role) =>
     role == DoodleRole.attack || role == DoodleRole.defender;
@@ -65,6 +71,7 @@ class TowerCombatLayer extends PositionComponent
     this.rangeCells = defaultTowerRangeCells,
     this.fireInterval = defaultFireInterval,
     this.projectileSpeed = defaultProjectileSpeed,
+    this.shotDamage = defaultShotDamage,
   });
 
   /// Grid-cell distance every attack tower reaches.
@@ -75,6 +82,9 @@ class TowerCombatLayer extends PositionComponent
 
   /// Flight speed of a projectile, in world units per second.
   final double projectileSpeed;
+
+  /// Damage each landed shot applies to its target.
+  final int shotDamage;
 
   /// Placed towers that can shoot, keyed by pad cell.
   final Map<GridPoint, DoodleRole> _towers = {};
@@ -177,7 +187,9 @@ class TowerCombatLayer extends PositionComponent
       from: from,
       target: target,
       speed: projectileSpeed,
-      onHit: () => game.enemyWave.defeatEnemy(target),
+      // Damage is the only kill entry point: the shot removes health, and
+      // the enemy reports its own death to the wave layer.
+      onHit: () => target.takeDamage(shotDamage),
     );
     _inFlight.add(projectile);
     game.battlefield.add(projectile);

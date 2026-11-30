@@ -20,6 +20,17 @@ const double defaultSpawnInterval = 1.3;
 /// Walking speed along the route, in world units per second.
 const double defaultEnemySpeed = 140;
 
+/// Hit points of the baseline enemy.
+///
+/// Kept above the default tower shot damage so the current enemy needs more
+/// than one shot; the combat path never hardcodes a kill.
+const int defaultEnemyMaxHealth = 4;
+
+/// Smallest amount of damage any hit applies after flat reduction.
+///
+/// A flat reduction can never make an enemy invulnerable.
+const int minimumDamagePerHit = 1;
+
 /// Delay after the battlefield mounts before the first wave walks in.
 const double defaultFirstWaveDelay = 5.0;
 
@@ -224,6 +235,9 @@ class EnemyWaveLayer extends PositionComponent
     enemy = WalkingEnemy(
       follower: follower,
       onReachedBase: () => _onReachedBase(enemy),
+      // Damage is the only kill entry point: the enemy reports its own
+      // death and this layer only resolves the wave around it.
+      onDied: (_) => _onEnemyDied(enemy),
     );
     _spawned++;
     _alive.add(enemy);
@@ -239,12 +253,13 @@ class EnemyWaveLayer extends PositionComponent
     if (_resolved >= waveSize) cubit.waveCleared();
   }
 
-  /// Removes [enemy] from the field after a tower shot killed it.
+  /// Reacts when an enemy's health reached zero and it left the field.
   ///
   /// Mirrors [_onReachedBase]: the wave is resolved once every enemy of it
   /// was killed or reached the base, so the base losing no lives at all
-  /// still counts as a cleared wave.
-  void defeatEnemy(WalkingEnemy enemy) {
+  /// still counts as a cleared wave. Combat never calls this directly; the
+  /// enemy reports its own death after applying damage.
+  void _onEnemyDied(WalkingEnemy enemy) {
     if (!_alive.remove(enemy)) return;
     _resolved++;
 
@@ -252,7 +267,6 @@ class EnemyWaveLayer extends PositionComponent
     final burst = landingDust(position: at);
     burst.priority = enemy.priority + 1;
     game.battlefield.add(burst);
-    enemy.defeat();
 
     if (_resolved >= waveSize) game.sessionCubit.waveCleared();
   }
@@ -269,18 +283,23 @@ class EnemyWaveLayer extends PositionComponent
 /// A small ink doodle that walks the route: stubby legs, swinging arms and
 /// an angry face, drawn procedurally so no extra 3D asset is needed.
 class WalkingEnemy extends PositionComponent {
-  WalkingEnemy({required this.follower, required this.onReachedBase})
-    : super(
-        size: Vector2(
-          MapGeometry.tileSize * widthFactor,
-          MapGeometry.tileSize * heightFactor,
-        ),
-        // Feet on the path, not the sprite center.
-        anchor: Anchor.bottomCenter,
-        position: follower.position,
-        // Draw order follows the ground anchor under its feet.
-        priority: MapGeometry.depthPriority(follower.position),
-      );
+  WalkingEnemy({
+    required this.follower,
+    required this.onReachedBase,
+    this.onDied,
+    this.maxHealth = defaultEnemyMaxHealth,
+  }) : _health = maxHealth,
+       super(
+         size: Vector2(
+           MapGeometry.tileSize * widthFactor,
+           MapGeometry.tileSize * heightFactor,
+         ),
+         // Feet on the path, not the sprite center.
+         anchor: Anchor.bottomCenter,
+         position: follower.position,
+         // Draw order follows the ground anchor under its feet.
+         priority: MapGeometry.depthPriority(follower.position),
+       );
 
   /// Sprite width relative to one isometric tile.
   static const double widthFactor = 0.56;
@@ -290,6 +309,9 @@ class WalkingEnemy extends PositionComponent {
 
   /// World distance covered by one full walk cycle.
   static const double strideLength = 56;
+
+  /// Seconds the body flashes white after a hit lands.
+  static const double hitFlashDuration = 0.12;
 
   /// Ink body color — the same pen tone as the map outlines.
   static const Color ink = Color(0xFF2A3142);
@@ -306,9 +328,29 @@ class WalkingEnemy extends PositionComponent {
   /// Called exactly once, when the base is reached.
   final VoidCallback onReachedBase;
 
+  /// Called exactly once, after damage took health to zero.
+  ///
+  /// The wave layer owns the resolution bookkeeping; the walker only reports
+  /// that it died.
+  final void Function(WalkingEnemy enemy)? onDied;
+
+  /// Hit points this enemy starts with.
+  final int maxHealth;
+
+  int _health;
   double _walked = 0;
   bool _arrived = false;
   bool _defeated = false;
+  double _hitFlash = 0;
+
+  /// Hit points left; an enemy dies exactly at zero.
+  int get health => _health;
+
+  /// Whether the enemy already took damage, i.e. shows health feedback.
+  bool get isDamaged => _health < maxHealth;
+
+  /// Remaining health as a fraction of [maxHealth], for the health bar.
+  double get healthFraction => maxHealth <= 0 ? 0 : _health / maxHealth;
 
   /// Distance walked so far, in world units; drives the walk cycle.
   @visibleForTesting
@@ -321,19 +363,31 @@ class WalkingEnemy extends PositionComponent {
   @visibleForTesting
   double get walkPhase => _walked / strideLength * math.pi * 2;
 
-  /// Stops the walk and leaves the field after a tower shot killed it.
+  /// Applies [amount] damage through the enemy's only kill path.
   ///
-  /// The wave layer keeps the resolved-enemy bookkeeping; this only ends the
-  /// walker's own lifecycle.
-  void defeat() {
-    if (isDone) return;
-    _defeated = true;
-    removeFromParent();
+  /// Returns the health actually removed. Damage never goes below zero, a
+  /// dead enemy ignores further hits, and the enemy reports its own death:
+  /// no other component removes it or ends its walk directly.
+  int takeDamage(int amount) {
+    if (isDone || amount <= 0) return 0;
+
+    final applied = math.max(minimumDamagePerHit, amount);
+    final dealt = math.min(_health, applied);
+    _health -= dealt;
+    _hitFlash = hitFlashDuration;
+
+    if (_health <= 0) {
+      _defeated = true;
+      onDied?.call(this);
+      removeFromParent();
+    }
+    return dealt;
   }
 
   @override
   void update(double dt) {
     super.update(dt);
+    if (_hitFlash > 0) _hitFlash = math.max(0, _hitFlash - dt);
     if (isDone) return;
 
     final arrived = follower.advance(dt);
@@ -365,6 +419,8 @@ class WalkingEnemy extends PositionComponent {
     final rightLift = math.max(0.0, -math.sin(phase)) * h * 0.045;
 
     final inkFill = Paint()..color = ink;
+    // Hit feedback: the body flashes to paper for a few frames.
+    final bodyFill = Paint()..color = _hitFlash > 0 ? eyeWhite : ink;
     final limbPaint = Paint()
       ..color = ink
       ..strokeWidth = w * 0.11
@@ -408,7 +464,7 @@ class WalkingEnemy extends PositionComponent {
       ),
       Radius.circular(w * 0.20),
     );
-    canvas.drawRRect(body, inkFill);
+    canvas.drawRRect(body, bodyFill);
 
     final hornLeft = Path()
       ..moveTo(cx - w * 0.22, h * 0.17)
@@ -482,6 +538,40 @@ class WalkingEnemy extends PositionComponent {
       Offset(cx + w * 0.20, h * 0.34),
       Offset(cx + w * 0.34 + swing * step, h * 0.52),
     );
+
+    // Health feedback: a bar above the head only once damage landed, so a
+    // full-health enemy stays a clean doodle.
+    if (isDamaged) {
+      final barWidth = w * 0.62;
+      final barHeight = h * 0.055;
+      final left = cx - barWidth / 2;
+      final top = h * 0.005;
+      final radius = Radius.circular(barHeight);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(left, top, barWidth, barHeight),
+          radius,
+        ),
+        Paint()..color = const Color(0xCC2A3142),
+      );
+      final fillWidth = barWidth * healthFraction;
+      if (fillWidth > 0) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(left, top, fillWidth, barHeight),
+            radius,
+          ),
+          Paint()..color = _healthColor,
+        );
+      }
+    }
+  }
+
+  /// Bar color by remaining fraction: green, amber, then red.
+  Color get _healthColor {
+    if (healthFraction > 0.5) return const Color(0xFF7CB342);
+    if (healthFraction > 0.25) return const Color(0xFFF9A825);
+    return const Color(0xFFC62828);
   }
 
   void _drawLimb(Canvas canvas, Paint paint, Offset from, Offset to) {

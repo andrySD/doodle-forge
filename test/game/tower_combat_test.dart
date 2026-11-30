@@ -73,7 +73,7 @@ void main() {
     });
 
     test('ignores defeated enemies', () {
-      final dead = enemyAt(Vector2(10, 0))..defeat();
+      final dead = enemyAt(Vector2(10, 0))..takeDamage(999);
 
       expect(nearestEnemyInRange(Vector2.zero(), [dead], 50), isNull);
     });
