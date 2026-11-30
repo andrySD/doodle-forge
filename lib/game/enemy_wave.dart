@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
 import 'doodle_forge_game.dart';
+import 'enemy_archetype.dart';
 import 'game_session.dart';
 import 'landing_dust.dart';
 import 'map_geometry.dart';
@@ -16,20 +17,6 @@ const int defaultWaveSize = 5;
 
 /// Seconds between two enemies of the same wave.
 const double defaultSpawnInterval = 1.3;
-
-/// Walking speed along the route, in world units per second.
-const double defaultEnemySpeed = 140;
-
-/// Hit points of the baseline enemy.
-///
-/// Kept above the default tower shot damage so the current enemy needs more
-/// than one shot; the combat path never hardcodes a kill.
-const int defaultEnemyMaxHealth = 4;
-
-/// Smallest amount of damage any hit applies after flat reduction.
-///
-/// A flat reduction can never make an enemy invulnerable.
-const int minimumDamagePerHit = 1;
 
 /// Delay after the battlefield mounts before the first wave walks in.
 const double defaultFirstWaveDelay = 5.0;
@@ -130,7 +117,8 @@ class EnemyWaveLayer extends PositionComponent
     this.spawnInterval = defaultSpawnInterval,
     this.firstWaveDelay = defaultFirstWaveDelay,
     this.waveInterval = defaultWaveInterval,
-    this.speed = defaultEnemySpeed,
+    this.composition = defaultWaveComposition,
+    this.speed,
   }) : _untilNextWave = firstWaveDelay;
 
   /// Grid and routes the enemies walk.
@@ -142,8 +130,14 @@ class EnemyWaveLayer extends PositionComponent
   /// Seconds between two enemies of the same wave.
   final double spawnInterval;
 
-  /// Walking speed along the route, in world units per second.
-  final double speed;
+  /// Archetype ids spawned in order; the table owns the real numbers.
+  final List<String> composition;
+
+  /// Optional override of every archetype's walk speed.
+  ///
+  /// Null in the real game: speed comes from the archetype table. Tests use
+  /// it to run the walk clock fast without changing gameplay data.
+  final double? speed;
 
   /// Delay after mounting before the first wave starts.
   final double firstWaveDelay;
@@ -225,15 +219,20 @@ class EnemyWaveLayer extends PositionComponent
     // v1 documents two full spawn→base routes that fork and rejoin: enemies
     // alternate sides so the loop reads as a real choice of paths.
     final route = layout.routes[_spawned % layout.routes.length];
+    // The composition decides the type; every number comes from the table.
+    final archetype = enemyArchetypeById(
+      composition[_spawned % composition.length],
+    );
     // Map-local points: the walker lives inside the battlefield subtree.
     final follower = PathFollower(
       points: [for (final cell in route) MapGeometry.cellCenter(cell)],
-      speed: speed,
+      speed: speed ?? archetype.walkSpeed,
     );
 
     late final WalkingEnemy enemy;
     enemy = WalkingEnemy(
       follower: follower,
+      archetype: archetype,
       onReachedBase: () => _onReachedBase(enemy),
       // Damage is the only kill entry point: the enemy reports its own
       // death and this layer only resolves the wave around it.
@@ -249,7 +248,7 @@ class EnemyWaveLayer extends PositionComponent
     _resolved++;
 
     final cubit = game.sessionCubit;
-    cubit.enemyReachedBase();
+    cubit.enemyReachedBase(damage: enemy.archetype.baseDamage);
     if (_resolved >= waveSize) cubit.waveCleared();
   }
 
@@ -287,19 +286,23 @@ class WalkingEnemy extends PositionComponent {
     required this.follower,
     required this.onReachedBase,
     this.onDied,
-    this.maxHealth = defaultEnemyMaxHealth,
-  }) : _health = maxHealth,
+    EnemyArchetype? archetype,
+  }) : archetype = archetype ?? gruntArchetype,
+       _health = (archetype ?? gruntArchetype).maxHealth,
        super(
-         size: Vector2(
-           MapGeometry.tileSize * widthFactor,
-           MapGeometry.tileSize * heightFactor,
-         ),
+         size: _sizeFor(archetype ?? gruntArchetype),
          // Feet on the path, not the sprite center.
          anchor: Anchor.bottomCenter,
          position: follower.position,
          // Draw order follows the ground anchor under its feet.
          priority: MapGeometry.depthPriority(follower.position),
        );
+
+  /// Size of the shared doodle for [archetype], including its scale.
+  static Vector2 _sizeFor(EnemyArchetype archetype) => Vector2(
+    MapGeometry.tileSize * widthFactor * archetype.spriteScale,
+    MapGeometry.tileSize * heightFactor * archetype.spriteScale,
+  );
 
   /// Sprite width relative to one isometric tile.
   static const double widthFactor = 0.56;
@@ -314,7 +317,7 @@ class WalkingEnemy extends PositionComponent {
   static const double hitFlashDuration = 0.12;
 
   /// Ink body color — the same pen tone as the map outlines.
-  static const Color ink = Color(0xFF2A3142);
+  static const Color ink = enemyInk;
 
   /// Parchment belly, matching the drawing canvas.
   static const Color paper = Color(0xFFF0EBE1);
@@ -334,14 +337,17 @@ class WalkingEnemy extends PositionComponent {
   /// that it died.
   final void Function(WalkingEnemy enemy)? onDied;
 
-  /// Hit points this enemy starts with.
-  final int maxHealth;
+  /// Type that owns this enemy's stats and look.
+  final EnemyArchetype archetype;
 
   int _health;
   double _walked = 0;
   bool _arrived = false;
   bool _defeated = false;
   double _hitFlash = 0;
+
+  /// Hit points this enemy starts with, from its archetype.
+  int get maxHealth => archetype.maxHealth;
 
   /// Hit points left; an enemy dies exactly at zero.
   int get health => _health;
@@ -371,7 +377,7 @@ class WalkingEnemy extends PositionComponent {
   int takeDamage(int amount) {
     if (isDone || amount <= 0) return 0;
 
-    final applied = math.max(minimumDamagePerHit, amount);
+    final applied = archetype.damageTakenFrom(amount);
     final dealt = math.min(_health, applied);
     _health -= dealt;
     _hitFlash = hitFlashDuration;
@@ -420,7 +426,8 @@ class WalkingEnemy extends PositionComponent {
 
     final inkFill = Paint()..color = ink;
     // Hit feedback: the body flashes to paper for a few frames.
-    final bodyFill = Paint()..color = _hitFlash > 0 ? eyeWhite : ink;
+    final bodyFill = Paint()
+      ..color = _hitFlash > 0 ? eyeWhite : archetype.tint;
     final limbPaint = Paint()
       ..color = ink
       ..strokeWidth = w * 0.11

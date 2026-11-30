@@ -3,11 +3,13 @@ import 'dart:typed_data';
 
 import 'package:doodle_forge/game/battlefield_map.dart';
 import 'package:doodle_forge/game/doodle_forge_game.dart';
+import 'package:doodle_forge/game/enemy_archetype.dart';
 import 'package:doodle_forge/game/enemy_wave.dart';
 import 'package:doodle_forge/game/game_session.dart';
 import 'package:doodle_forge/game/map_geometry.dart';
 import 'package:doodle_forge/game/map_layout.dart';
 import 'package:doodle_forge/game/stroke_store.dart';
+import 'package:doodle_forge/game/tower_combat.dart';
 import 'package:doodle_forge/recognition/quickdraw_classifier.dart';
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
@@ -110,11 +112,12 @@ void main() {
   Future<(DoodleForgeGame, EnemyWaveLayer)> pumpGame(
     WidgetTester tester, {
     required GameSessionCubit cubit,
-    double speed = 600,
+    double? speed = 600,
     double spawnInterval = 0,
     int waveSize = 1,
     double firstWaveDelay = 2.0,
     double waveInterval = 4.0,
+    List<String> composition = defaultWaveComposition,
   }) async {
     await tester.binding.setSurfaceSize(const Size(800, 400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -126,6 +129,7 @@ void main() {
       waveSize: waveSize,
       firstWaveDelay: firstWaveDelay,
       waveInterval: waveInterval,
+      waveComposition: composition,
       withAmbientMotes: false,
     );
     await tester.pumpWidget(MaterialApp(home: GameWidget(game: game)));
@@ -303,5 +307,91 @@ void main() {
     // No respawn while the base is down.
     advance(game, 1);
     expect(layer.enemies, isEmpty);
+  });
+
+  testWidgets('spawned enemies take their stats from the archetype table', (
+    tester,
+  ) async {
+    final cubit = _SeededSessionCubit(
+      initial: const GameSessionState(phase: RoundPhase.ready),
+    );
+    addTearDown(cubit.close);
+    final (game, layer) = await pumpGame(
+      tester,
+      cubit: cubit,
+      waveSize: 2,
+      composition: const ['brute', 'runner'],
+    );
+
+    cubit.startWave();
+    await tester.pump();
+    game.update(0);
+
+    final enemies = layer.enemies.toList();
+    expect(enemies, hasLength(2));
+    expect(enemies[0].archetype, same(bruteArchetype));
+    expect(enemies[0].maxHealth, bruteArchetype.maxHealth);
+    expect(enemies[1].archetype, same(runnerArchetype));
+    expect(enemies[1].maxHealth, runnerArchetype.maxHealth);
+  });
+
+  testWidgets('a spawned walker takes its walk speed from the archetype', (
+    tester,
+  ) async {
+    final cubit = _SeededSessionCubit(
+      initial: const GameSessionState(phase: RoundPhase.ready),
+    );
+    addTearDown(cubit.close);
+    // No speed override: the table must drive the speed.
+    final (game, layer) = await pumpGame(
+      tester,
+      cubit: cubit,
+      speed: null,
+      waveSize: 1,
+      composition: const ['brute'],
+    );
+
+    cubit.startWave();
+    await tester.pump();
+    game.update(0);
+
+    final enemy = layer.enemies.single;
+    expect(enemy.archetype, same(bruteArchetype));
+    expect(enemy.follower.speed, bruteArchetype.walkSpeed);
+  });
+
+  testWidgets('a wave resolves only when an enemy really dies', (tester) async {
+    final cubit = _SeededSessionCubit(
+      initial: const GameSessionState(phase: RoundPhase.ready, lives: 3),
+    );
+    addTearDown(cubit.close);
+    final (game, layer) = await pumpGame(
+      tester,
+      cubit: cubit,
+      waveSize: 1,
+      composition: const ['grunt'],
+    );
+
+    cubit.startWave();
+    await tester.pump();
+    game.update(0);
+    final enemy = layer.enemies.single;
+
+    // A non-lethal hit must not remove the enemy nor resolve the wave.
+    enemy.takeDamage(defaultShotDamage);
+    await tester.pump();
+    game.update(0);
+    expect(enemy.isDone, isFalse);
+    expect(enemy.health, greaterThan(0));
+    expect(layer.enemies, hasLength(1));
+    expect(cubit.state.waveActive, isTrue);
+
+    // The killing hit resolves the wave through the real death path.
+    enemy.takeDamage(defaultShotDamage);
+    await tester.pump();
+    game.update(0);
+    expect(enemy.isDone, isTrue);
+    expect(layer.enemies, isEmpty);
+    expect(cubit.state.waveActive, isFalse);
   });
 }

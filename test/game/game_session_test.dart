@@ -274,6 +274,25 @@ void main() {
     expect(cubit.state.waveActive, isFalse);
   });
 
+  test('an enemy reaching the base can cost more than one life', () {
+    final cubit = GameSessionCubit(
+      classifier: _FakeClassifier(),
+      strokes: StrokeStore(),
+    );
+    addTearDown(cubit.close);
+
+    cubit.startWave();
+    cubit.enemyReachedBase(damage: 2);
+    expect(cubit.state.lives, initialBaseLives - 2);
+    expect(cubit.state.waveActive, isTrue);
+
+    // The blow that empties the base ends the wave but never goes negative.
+    cubit.enemyReachedBase(damage: 9);
+    expect(cubit.state.lives, 0);
+    expect(cubit.state.isLost, isTrue);
+    expect(cubit.state.waveActive, isFalse);
+  });
+
   test('lives never drop below zero', () {
     final cubit = GameSessionCubit(
       classifier: _FakeClassifier(),

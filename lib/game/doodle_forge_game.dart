@@ -10,6 +10,7 @@ import 'package:flutter/painting.dart';
 
 import 'battlefield_map.dart';
 import 'doodle_sprite_map.dart';
+import 'enemy_archetype.dart';
 import 'enemy_wave.dart';
 import 'game_session.dart';
 import 'landing_dust.dart';
@@ -27,9 +28,11 @@ class DoodleForgeGame extends FlameGame {
     this.spawnInterval = defaultSpawnInterval,
     this.firstWaveDelay = defaultFirstWaveDelay,
     this.waveInterval = defaultWaveInterval,
-    this.enemySpeed = defaultEnemySpeed,
+    this.enemySpeed,
+    this.waveComposition = defaultWaveComposition,
     this.towerRangeCells = defaultTowerRangeCells,
     this.towerFireInterval = defaultFireInterval,
+    this.towerShotDamage = defaultShotDamage,
   });
 
   final GameSessionCubit sessionCubit;
@@ -52,14 +55,23 @@ class DoodleForgeGame extends FlameGame {
   /// Quiet time between a cleared wave and the next one.
   final double waveInterval;
 
-  /// Enemy walking speed along the route, in world units per second.
-  final double enemySpeed;
+  /// Optional override of every archetype's walking speed.
+  ///
+  /// Null in the real game: the archetype table owns the speed. Tests set it
+  /// to run the walk clock fast without changing gameplay data.
+  final double? enemySpeed;
+
+  /// Archetype ids spawned per wave, in order.
+  final List<String> waveComposition;
 
   /// Grid-cell distance every placed attack tower reaches.
   final double towerRangeCells;
 
   /// Seconds an attack tower waits between two shots.
   final double towerFireInterval;
+
+  /// Damage each landed tower shot applies.
+  final int towerShotDamage;
 
   /// The map board. Held as a field so the camera can fit to it before the
   /// component tree is mounted.
@@ -80,6 +92,7 @@ class DoodleForgeGame extends FlameGame {
     spawnInterval: spawnInterval,
     firstWaveDelay: firstWaveDelay,
     waveInterval: waveInterval,
+    composition: waveComposition,
     speed: enemySpeed,
   );
 
@@ -87,6 +100,7 @@ class DoodleForgeGame extends FlameGame {
   late final TowerCombatLayer _towerCombat = TowerCombatLayer(
     rangeCells: towerRangeCells,
     fireInterval: towerFireInterval,
+    shotDamage: towerShotDamage,
   );
 
   /// Layer that owns enemy spawning and resolution.
