@@ -35,3 +35,4 @@ L3: Chosen shot damage 2 and grunt health 4 so the baseline enemy needs exactly 
 L4: Verified phase 1: `flutter analyze` clean, 20 targeted tests green; commit bb2e118.
 L5: Phase 2 added the engine-agnostic table, archetype-driven spawner, tint/scale/health bar, and per-type base damage. The end-to-end match test now injects a fast test game (`waveComposition: ['grunt']`, fire interval 0.2) so it exercises the slice pipeline instead of the tougher default balance.
 L6: Verified phase 2: `flutter analyze` clean, full suite 113 tests green.
+L7: Native review (lineage review-40df5685c0d5d995, reliability lens) approved and was acknowledged; authority burned. Seven advisory findings were informational only (empty composition guard, health-bar/onHit test coverage, base-damage clamp, doc wording, MatchScreen injection footgun); none blocks delivery.
