@@ -62,12 +62,15 @@ void main() {
     WidgetTester tester, {
     required Size surface,
     required GameSessionCubit cubit,
+    DoodleForgeGame? game,
   }) async {
     await tester.binding.setSurfaceSize(surface);
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     await tester.pumpWidget(
-      MaterialApp(home: MatchScreen(sessionCubit: cubit)),
+      MaterialApp(
+        home: MatchScreen(sessionCubit: cubit, game: game),
+      ),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -371,7 +374,20 @@ void main() {
     addTearDown(cubit.close);
     await cubit.loadModel();
 
-    await pumpMatch(tester, surface: const Size(800, 360), cubit: cubit);
+    // Fast, simple wave so the slice is exercised, not the balance curve.
+    final game = DoodleForgeGame(
+      sessionCubit: cubit,
+      waveComposition: const ['grunt'],
+      towerFireInterval: 0.2,
+      withAmbientMotes: false,
+    );
+
+    await pumpMatch(
+      tester,
+      surface: const Size(800, 360),
+      cubit: cubit,
+      game: game,
+    );
 
     // Draw a doodle and let the idle timer recognize it.
     cubit.strokes.startStroke(const Offset(10, 10));
@@ -389,9 +405,10 @@ void main() {
     await tester.pump();
     expect(cubit.state.placements[_pad], 'cannon');
 
-    final game =
-        tester.widget<GameWidget>(find.byKey(const Key('match_map'))).game!
-            as DoodleForgeGame;
+    expect(
+      tester.widget<GameWidget>(find.byKey(const Key('match_map'))).game,
+      same(game),
+    );
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 300)),
     );

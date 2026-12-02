@@ -13,16 +13,22 @@ import 'drawing_canvas.dart';
 
 /// Playable match layout: Flame map + drawing zone side by side.
 class MatchScreen extends StatelessWidget {
-  const MatchScreen({super.key, this.sessionCubit});
+  const MatchScreen({super.key, this.sessionCubit, this.game});
 
   /// Optional cubit for tests; production creates one with the real classifier.
   final GameSessionCubit? sessionCubit;
+
+  /// Optional pre-built game for tests; production builds the default one.
+  final DoodleForgeGame? game;
 
   @override
   Widget build(BuildContext context) {
     final injected = sessionCubit;
     if (injected != null) {
-      return BlocProvider.value(value: injected, child: const _MatchView());
+      return BlocProvider.value(
+        value: injected,
+        child: _MatchView(game: game),
+      );
     }
 
     return BlocProvider(
@@ -30,13 +36,15 @@ class MatchScreen extends StatelessWidget {
         classifier: QuickDrawClassifier(),
         strokes: StrokeStore(),
       )..loadModel(),
-      child: const _MatchView(),
+      child: _MatchView(game: game),
     );
   }
 }
 
 class _MatchView extends StatefulWidget {
-  const _MatchView();
+  const _MatchView({this.game});
+
+  final DoodleForgeGame? game;
 
   @override
   State<_MatchView> createState() => _MatchViewState();
@@ -48,7 +56,9 @@ class _MatchViewState extends State<_MatchView> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _game ??= DoodleForgeGame(sessionCubit: context.read<GameSessionCubit>());
+    _game ??=
+        widget.game ??
+        DoodleForgeGame(sessionCubit: context.read<GameSessionCubit>());
   }
 
   @override

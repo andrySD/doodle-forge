@@ -166,11 +166,12 @@ class GameSessionCubit extends Cubit<GameSessionState> {
     emit(state.copyWith(wave: state.wave + 1, waveActive: true));
   }
 
-  /// An enemy reached the base: cost one life. At zero lives the wave stops
-  /// and the match is lost.
-  void enemyReachedBase() {
+  /// An enemy reached the base: cost [damage] lives (one for most types, more
+  /// for an elite). At zero lives the wave stops and the match is lost.
+  void enemyReachedBase({int damage = 1}) {
     if (!state.waveActive || state.isLost) return;
-    final lives = state.lives - 1;
+    final cost = damage < 1 ? 1 : damage;
+    final lives = state.lives - cost;
     emit(state.copyWith(lives: lives < 0 ? 0 : lives, waveActive: lives > 0));
   }
 
