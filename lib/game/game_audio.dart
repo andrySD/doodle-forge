@@ -4,9 +4,8 @@ import 'package:flame_audio/flame_audio.dart';
 
 /// Everything the match needs from sound, behind one seam.
 ///
-/// Gameplay code talks to this interface only, so tests and devices without a
-/// working audio output can swap in [SilentGameAudio] and never touch a
-/// platform plugin.
+/// Gameplay code talks to this interface only, so tests can swap in
+/// [SilentGameAudio] and never touch a platform plugin.
 ///
 /// Music owns a single looping track: [startMusic] restarts it, [pauseMusic]
 /// and [resumeMusic] keep its position, and [stopMusic] releases it. Playing
@@ -40,10 +39,11 @@ abstract class GameAudio {
   Future<void> dispose();
 }
 
-/// No-op [GameAudio]: the implementation used by tests and by a game whose
-/// audio backend turned out to be unavailable.
+/// No-op [GameAudio]: the implementation tests run against.
 ///
-/// It still tracks [isMuted] so the HUD toggle behaves identically.
+/// It still records every call and tracks [isMuted], so the wiring and the HUD
+/// toggle behave exactly as they do with a real backend. Production never
+/// swaps it in: [FlameGameAudio] degrades to the same silence by itself.
 class SilentGameAudio implements GameAudio {
   bool _muted = false;
 
@@ -126,16 +126,15 @@ class FlameGameAudio implements GameAudio {
   @override
   bool get isMuted => _muted;
 
-  /// Whether the platform audio backend already failed, so the game can stop
-  /// asking it for anything.
-  bool get isUnavailable => _broken;
-
   @override
   Future<void> startMusic() async {
     _musicWanted = true;
     if (_broken) return;
 
-    final player = _music ??= AudioPlayer();
+    // Flame's cache owns the `assets/audio/` prefix; the default
+    // audioplayers cache would look for `assets/music/...` and fail.
+    final player = _music ??= (AudioPlayer()
+      ..audioCache = FlameAudio.audioCache);
     await _guard(() async {
       await player.setReleaseMode(ReleaseMode.loop);
       await player.setAudioContext(_mixContext);

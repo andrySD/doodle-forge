@@ -1,4 +1,5 @@
 import 'package:doodle_forge/game/game_audio.dart';
+import 'package:flame_audio/flame_audio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -6,12 +7,18 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('every declared audio asset is bundled', () async {
+    // Flame's audio cache owns the `assets/audio/` prefix; both the music
+    // player and the effect pools resolve through it.
+    expect(FlameAudio.audioCache.prefix, 'assets/audio/');
+
     for (final asset in const [
       FlameGameAudio.musicAsset,
       FlameGameAudio.stepAsset,
       FlameGameAudio.landAsset,
     ]) {
-      final data = await rootBundle.load('assets/audio/$asset');
+      final data = await rootBundle.load(
+        '${FlameAudio.audioCache.prefix}$asset',
+      );
       expect(
         data.lengthInBytes,
         greaterThan(1000),
