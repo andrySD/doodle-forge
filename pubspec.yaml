@@ -11,6 +11,7 @@ dependencies:
   flutter:
     sdk: flutter
   flame: ^1.30.1
+  flame_audio: ^2.12.2
   flame_bloc: ^1.12.14
   flutter_bloc: ^9.1.1
   tflite_flutter: ^0.12.1
@@ -34,5 +35,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/sprites/
+    - assets/audio/music/
+    - assets/audio/sfx/
     - assets/recognition_model/quickdraw_model.tflite
     - assets/recognition_model/labels.txt
