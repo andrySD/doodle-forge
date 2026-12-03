@@ -210,6 +210,42 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a landed shot plays one impact sound', (tester) async {
+    final cubit = _SeededSessionCubit(
+      initial: GameSessionState(
+        phase: RoundPhase.ready,
+        lives: 3,
+        placements: {const GridPoint(10, 3): 'cannon'},
+      ),
+    );
+    addTearDown(cubit.close);
+    final (game, layer) = await pumpGame(
+      tester,
+      cubit: cubit,
+      waveSize: 1,
+      fireInterval: 0.2,
+    );
+    final audio = game.audio as SilentGameAudio;
+    expect(audio.enemyHitCount, 0);
+
+    cubit.startWave();
+    await tester.pump();
+    game.update(0);
+    expect(layer.enemies, hasLength(1));
+
+    // Long enough for several shots: the first ones fly, then land.
+    const seconds = 3.0;
+    advance(game, seconds);
+
+    expect(audio.enemyHitCount, greaterThan(0));
+    // The gate spaces impacts instead of stacking every frame.
+    expect(
+      audio.enemyHitCount,
+      lessThanOrEqualTo((seconds / defaultHitSoundInterval).ceil() + 1),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a tower without an attack role never fires', (tester) async {
     final cubit = _SeededSessionCubit(
       initial: GameSessionState(

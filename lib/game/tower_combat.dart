@@ -6,6 +6,7 @@ import 'package:flutter/painting.dart';
 import 'doodle_forge_game.dart';
 import 'doodle_sprite_map.dart';
 import 'enemy_wave.dart';
+import 'game_audio.dart';
 import 'game_session.dart';
 import 'map_geometry.dart';
 import 'map_layout.dart';
@@ -29,6 +30,12 @@ const double defaultProjectileSpeed = 320;
 /// A single default value for all towers in this slice; it must stay below
 /// the baseline enemy health so one shot cannot remove an enemy.
 const int defaultShotDamage = 2;
+
+/// Minimum spacing between two impact sounds.
+///
+/// Several towers can land shots on the same frame; without a gate the mix
+/// stacks identical transients and clips.
+const double defaultHitSoundInterval = 0.06;
 
 /// Roles that shoot at enemies walking the path.
 bool roleAttacks(DoodleRole role) =>
@@ -72,6 +79,7 @@ class TowerCombatLayer extends PositionComponent
     this.fireInterval = defaultFireInterval,
     this.projectileSpeed = defaultProjectileSpeed,
     this.shotDamage = defaultShotDamage,
+    this.hitSoundInterval = defaultHitSoundInterval,
   });
 
   /// Grid-cell distance every attack tower reaches.
@@ -86,6 +94,9 @@ class TowerCombatLayer extends PositionComponent
   /// Damage each landed shot applies to its target.
   final int shotDamage;
 
+  /// Minimum seconds between two impact sounds across the whole field.
+  final double hitSoundInterval;
+
   /// Placed towers that can shoot, keyed by pad cell.
   final Map<GridPoint, DoodleRole> _towers = {};
 
@@ -95,6 +106,11 @@ class TowerCombatLayer extends PositionComponent
   final Set<TowerProjectile> _inFlight = {};
 
   int _run = 0;
+
+  /// Layer clock, used only to space impact sounds.
+  double _clock = 0;
+
+  late final SoundThrottle _hits = SoundThrottle(minInterval: hitSoundInterval);
 
   /// Pads with a tower that can shoot.
   @visibleForTesting
@@ -143,6 +159,7 @@ class TowerCombatLayer extends PositionComponent
   @override
   void update(double dt) {
     super.update(dt);
+    _clock += dt;
     final state = game.sessionCubit.state;
     if (state.isOver) {
       _clearProjectiles();
@@ -189,10 +206,18 @@ class TowerCombatLayer extends PositionComponent
       speed: projectileSpeed,
       // Damage is the only kill entry point: the shot removes health, and
       // the enemy reports its own death to the wave layer.
-      onHit: () => target.takeDamage(shotDamage),
+      onHit: () => _onProjectileHit(target),
     );
     _inFlight.add(projectile);
     game.battlefield.add(projectile);
+  }
+
+  /// A shot reached its target: apply the damage, then voice the impact.
+  ///
+  /// The gate is global so a volley landing on one frame reads as one hit.
+  void _onProjectileHit(WalkingEnemy target) {
+    target.takeDamage(shotDamage);
+    if (_hits.ready(_clock)) game.audio.playEnemyHit();
   }
 
   void _resetCooldowns() {

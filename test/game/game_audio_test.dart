@@ -14,6 +14,7 @@ void main() {
     for (final asset in const [
       FlameGameAudio.musicAsset,
       FlameGameAudio.stepAsset,
+      FlameGameAudio.hitAsset,
       FlameGameAudio.landAsset,
     ]) {
       final data = await rootBundle.load(
@@ -75,6 +76,7 @@ void main() {
       await audio.resumeMusic();
       await audio.stopMusic();
       audio.playEnemyStep();
+      audio.playEnemyHit();
       audio.playStructureLand();
       await audio.dispose();
 
@@ -83,6 +85,7 @@ void main() {
       expect(audio.resumeMusicCount, 1);
       expect(audio.stopMusicCount, 1);
       expect(audio.enemyStepCount, 1);
+      expect(audio.enemyHitCount, 1);
       expect(audio.structureLandCount, 1);
       expect(audio.disposeCount, 1);
     });

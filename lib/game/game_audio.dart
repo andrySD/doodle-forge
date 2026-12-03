@@ -26,6 +26,9 @@ abstract class GameAudio {
   /// Plays one enemy footfall.
   void playEnemyStep();
 
+  /// Plays one projectile impact on an enemy.
+  void playEnemyHit();
+
   /// Plays one structure landing impact.
   void playStructureLand();
 
@@ -55,6 +58,7 @@ class SilentGameAudio implements GameAudio {
 
   /// Effects played, for tests that assert the wiring.
   int enemyStepCount = 0;
+  int enemyHitCount = 0;
   int structureLandCount = 0;
   int disposeCount = 0;
 
@@ -77,6 +81,9 @@ class SilentGameAudio implements GameAudio {
   void playEnemyStep() => enemyStepCount++;
 
   @override
+  void playEnemyHit() => enemyHitCount++;
+
+  @override
   void playStructureLand() => structureLandCount++;
 
   @override
@@ -96,15 +103,18 @@ class FlameGameAudio implements GameAudio {
   /// Asset paths, relative to Flame's `assets/audio/` prefix.
   static const String musicAsset = 'music/map_theme.mp3';
   static const String stepAsset = 'sfx/enemy_step.mp3';
+  static const String hitAsset = 'sfx/enemy_hit.mp3';
   static const String landAsset = 'sfx/structure_land.mp3';
 
   /// Music sits under the effects so gameplay beats stay readable.
   static const double musicVolume = 0.35;
   static const double stepVolume = 0.45;
+  static const double hitVolume = 0.55;
   static const double landVolume = 0.7;
 
   /// Caps how many of each effect can overlap.
   static const int stepVoices = 3;
+  static const int hitVoices = 3;
   static const int landVoices = 2;
 
   /// Music must not steal focus from other apps, and the effects must not
@@ -115,6 +125,7 @@ class FlameGameAudio implements GameAudio {
 
   AudioPlayer? _music;
   Future<AudioPool?>? _steps;
+  Future<AudioPool?>? _hits;
   Future<AudioPool?>? _lands;
 
   bool _muted = false;
@@ -178,6 +189,14 @@ class FlameGameAudio implements GameAudio {
   }
 
   @override
+  void playEnemyHit() {
+    _playEffect(
+      pool: _hits ??= _createPool(hitAsset, hitVoices),
+      volume: hitVolume,
+    );
+  }
+
+  @override
   void playStructureLand() {
     _playEffect(
       pool: _lands ??= _createPool(landAsset, landVoices),
@@ -201,9 +220,11 @@ class FlameGameAudio implements GameAudio {
   Future<void> dispose() async {
     final music = _music;
     final steps = _steps;
+    final hits = _hits;
     final lands = _lands;
     _music = null;
     _steps = null;
+    _hits = null;
     _lands = null;
     _musicWanted = false;
     if (_broken) return;
@@ -211,6 +232,7 @@ class FlameGameAudio implements GameAudio {
     await _guard(() async {
       await music?.dispose();
       await _disposePool(steps);
+      await _disposePool(hits);
       await _disposePool(lands);
     });
   }
@@ -244,11 +266,14 @@ class FlameGameAudio implements GameAudio {
 
   Future<void> _releaseEffects() async {
     final steps = _steps;
+    final hits = _hits;
     final lands = _lands;
     _steps = null;
+    _hits = null;
     _lands = null;
     await _guard(() async {
       await _disposePool(steps);
+      await _disposePool(hits);
       await _disposePool(lands);
     });
   }
