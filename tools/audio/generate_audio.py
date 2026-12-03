@@ -131,22 +131,71 @@ def build_music() -> np.ndarray:
     return _normalize(mix, 0.42)
 
 
+def _low_pass(noise: np.ndarray, alpha: float) -> np.ndarray:
+    """One-pole low-pass over [noise]; small alpha cuts more highs."""
+    filtered = np.zeros(len(noise), dtype=np.float64)
+    for i in range(1, len(noise)):
+        filtered[i] = filtered[i - 1] + alpha * (noise[i] - filtered[i - 1])
+    return filtered
+
+
 def build_enemy_step() -> np.ndarray:
-    length = int(0.16 * SAMPLE_RATE)
+    """Soft settled footfall: weight first, no sharp transient.
+
+    An earlier version used a 20 ms noise crack, which read as a gunshot in a
+    wave. The body now leads, the scuff is heavily low-passed and quiet, and
+    nothing snaps.
+    """
+    length = int(0.22 * SAMPLE_RATE)
     t = np.arange(length, dtype=np.float64) / SAMPLE_RATE
-    rng = np.random.default_rng(7)
+    rng = np.random.default_rng(11)
+
+    # Rounded attack: the foot lands, it does not detonate.
+    attack = 1.0 - np.exp(-t / 0.014)
+    body = np.sin(2.0 * math.pi * 66.0 * t) * attack * np.exp(-t / 0.085)
+    body += (
+        0.22
+        * np.sin(2.0 * math.pi * 132.0 * t)
+        * attack
+        * np.exp(-t / 0.045)
+    )
+
+    # Scuff: heavily low-passed noise under the body, never on top of it.
+    noise = rng.standard_normal(length)
+    scuff = (
+        _low_pass(noise, 0.05)
+        * (1.0 - np.exp(-t / 0.025))
+        * np.exp(-t / 0.075)
+        * 0.22
+    )
+
+    return _normalize(body + scuff, 0.45)
+
+
+def build_enemy_hit() -> np.ndarray:
+    """Ink splat on impact: mid noise burst plus a short downward punch.
+
+    Sits above the footfall and below the structure landing, so a firefight is
+    audible without drowning the walkers.
+    """
+    length = int(0.2 * SAMPLE_RATE)
+    t = np.arange(length, dtype=np.float64) / SAMPLE_RATE
+    rng = np.random.default_rng(33)
 
     noise = rng.standard_normal(length)
-    # One-pole low-pass turns white noise into a soft, dusty footfall.
-    filtered = np.zeros(length, dtype=np.float64)
-    alpha = 0.22
-    for i in range(1, length):
-        filtered[i] = filtered[i - 1] + alpha * (noise[i] - filtered[i - 1])
-    thump = np.sin(2.0 * math.pi * 92.0 * t) * np.exp(-t / 0.045)
-    body = np.sin(2.0 * math.pi * 46.0 * t) * np.exp(-t / 0.070)
+    splat = (
+        _low_pass(noise, 0.45)
+        * (1.0 - np.exp(-t / 0.003))
+        * np.exp(-t / 0.040)
+    )
 
-    signal = filtered * np.exp(-t / 0.022) * 0.9 + thump * 0.55 + body * 0.35
-    return _normalize(signal, 0.62)
+    sweep = 240.0 - 90.0 * np.clip(t / 0.05, 0.0, 1.0)
+    phase = 2.0 * math.pi * np.cumsum(sweep) / SAMPLE_RATE
+    punch = (
+        np.sin(phase) * (1.0 - np.exp(-t / 0.004)) * np.exp(-t / 0.065) * 0.7
+    )
+
+    return _normalize(splat + punch, 0.68)
 
 
 def build_structure_land() -> np.ndarray:
@@ -225,6 +274,7 @@ def main() -> None:
         jobs = [
             ("music/map_theme.mp3", build_music, "112k"),
             ("sfx/enemy_step.mp3", build_enemy_step, "128k"),
+            ("sfx/enemy_hit.mp3", build_enemy_hit, "128k"),
             ("sfx/structure_land.mp3", build_structure_land, "128k"),
         ]
         for relative, builder, bitrate in jobs:

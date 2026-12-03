@@ -8,7 +8,8 @@ license to comply with.
 | File | Role | Duration | Source |
 | --- | --- | --- | --- |
 | `music/map_theme.mp3` | Looped battlefield music | 16 s | Generated (A minor → F → C → G pad + pentatonic plucks) |
-| `sfx/enemy_step.mp3` | Enemy footfall | 0.16 s | Generated (filtered noise + 92 Hz thump) |
+| `sfx/enemy_step.mp3` | Enemy footfall | 0.22 s | Generated (66 Hz body + heavily low-passed scuff, no sharp transient) |
+| `sfx/enemy_hit.mp3` | Projectile impact on an enemy | 0.2 s | Generated (mid noise splat + 240→150 Hz punch) |
 | `sfx/structure_land.mp3` | Tower landing impact | 0.6 s | Generated (pitch-dropping thud + dust crack) |
 
 License: released under the same terms as this repository.
