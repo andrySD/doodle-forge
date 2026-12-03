@@ -68,7 +68,9 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     await tester.pumpWidget(
-      MaterialApp(home: MatchScreen(sessionCubit: cubit, game: game)),
+      MaterialApp(
+        home: MatchScreen(sessionCubit: cubit, game: game),
+      ),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));

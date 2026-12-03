@@ -9,10 +9,7 @@ WalkingEnemy _enemy({
   void Function(WalkingEnemy)? onDied,
 }) {
   return WalkingEnemy(
-    follower: PathFollower(
-      points: [Vector2.zero(), Vector2(10, 0)],
-      speed: 0,
-    ),
+    follower: PathFollower(points: [Vector2.zero(), Vector2(10, 0)], speed: 0),
     onReachedBase: () {},
     onDied: onDied,
     archetype: archetype,
@@ -21,42 +18,48 @@ WalkingEnemy _enemy({
 
 void main() {
   group('enemy health', () {
-    test('a baseline enemy survives one default shot and dies on the second', () {
-      final enemy = _enemy();
+    test(
+      'a baseline enemy survives one default shot and dies on the second',
+      () {
+        final enemy = _enemy();
 
-      expect(enemy.maxHealth, gruntArchetype.maxHealth);
-      expect(enemy.health, gruntArchetype.maxHealth);
-      expect(
-        gruntArchetype.maxHealth,
-        greaterThan(defaultShotDamage),
-        reason: 'the baseline enemy must need more than one shot',
-      );
+        expect(enemy.maxHealth, gruntArchetype.maxHealth);
+        expect(enemy.health, gruntArchetype.maxHealth);
+        expect(
+          gruntArchetype.maxHealth,
+          greaterThan(defaultShotDamage),
+          reason: 'the baseline enemy must need more than one shot',
+        );
 
-      expect(enemy.takeDamage(defaultShotDamage), defaultShotDamage);
-      expect(enemy.isDone, isFalse);
-      expect(enemy.health, gruntArchetype.maxHealth - defaultShotDamage);
-      expect(enemy.isDamaged, isTrue);
+        expect(enemy.takeDamage(defaultShotDamage), defaultShotDamage);
+        expect(enemy.isDone, isFalse);
+        expect(enemy.health, gruntArchetype.maxHealth - defaultShotDamage);
+        expect(enemy.isDamaged, isTrue);
 
-      expect(enemy.takeDamage(defaultShotDamage), defaultShotDamage);
-      expect(enemy.health, 0);
-      expect(enemy.isDone, isTrue);
-    });
+        expect(enemy.takeDamage(defaultShotDamage), defaultShotDamage);
+        expect(enemy.health, 0);
+        expect(enemy.isDone, isTrue);
+      },
+    );
 
-    test('damage never drops health below zero and a dead enemy ignores hits', () {
-      final enemy = _enemy(archetype: runnerArchetype);
+    test(
+      'damage never drops health below zero and a dead enemy ignores hits',
+      () {
+        final enemy = _enemy(archetype: runnerArchetype);
 
-      expect(enemy.takeDamage(1), 1);
-      expect(enemy.isDone, isFalse);
-      expect(enemy.health, 1);
+        expect(enemy.takeDamage(1), 1);
+        expect(enemy.isDone, isFalse);
+        expect(enemy.health, 1);
 
-      // A big hit only deals the remaining health.
-      expect(enemy.takeDamage(10), 1);
-      expect(enemy.health, 0);
-      expect(enemy.isDone, isTrue);
+        // A big hit only deals the remaining health.
+        expect(enemy.takeDamage(10), 1);
+        expect(enemy.health, 0);
+        expect(enemy.isDone, isTrue);
 
-      expect(enemy.takeDamage(5), 0);
-      expect(enemy.health, 0);
-    });
+        expect(enemy.takeDamage(5), 0);
+        expect(enemy.health, 0);
+      },
+    );
 
     test('no death while health stays above zero', () {
       final enemy = _enemy(archetype: bruteArchetype);
@@ -77,10 +80,7 @@ void main() {
 
     test('onDied fires exactly once when health reaches zero', () {
       var deaths = 0;
-      final enemy = _enemy(
-        archetype: runnerArchetype,
-        onDied: (_) => deaths++,
-      );
+      final enemy = _enemy(archetype: runnerArchetype, onDied: (_) => deaths++);
 
       enemy.takeDamage(1);
       expect(deaths, 0);
@@ -102,7 +102,10 @@ void main() {
       expect(enemy.isDamaged, isTrue);
       expect(
         enemy.healthFraction,
-        closeTo((gruntArchetype.maxHealth - 1) / gruntArchetype.maxHealth, 1e-9),
+        closeTo(
+          (gruntArchetype.maxHealth - 1) / gruntArchetype.maxHealth,
+          1e-9,
+        ),
       );
     });
 

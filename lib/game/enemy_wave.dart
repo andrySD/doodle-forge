@@ -426,8 +426,7 @@ class WalkingEnemy extends PositionComponent {
 
     final inkFill = Paint()..color = ink;
     // Hit feedback: the body flashes to paper for a few frames.
-    final bodyFill = Paint()
-      ..color = _hitFlash > 0 ? eyeWhite : archetype.tint;
+    final bodyFill = Paint()..color = _hitFlash > 0 ? eyeWhite : archetype.tint;
     final limbPaint = Paint()
       ..color = ink
       ..strokeWidth = w * 0.11
