@@ -5,6 +5,7 @@ import 'package:doodle_forge/game/battlefield_map.dart';
 import 'package:doodle_forge/game/doodle_forge_game.dart';
 import 'package:doodle_forge/game/enemy_archetype.dart';
 import 'package:doodle_forge/game/enemy_wave.dart';
+import 'package:doodle_forge/game/game_audio.dart';
 import 'package:doodle_forge/game/game_session.dart';
 import 'package:doodle_forge/game/map_geometry.dart';
 import 'package:doodle_forge/game/map_layout.dart';
@@ -124,6 +125,7 @@ void main() {
 
     final game = DoodleForgeGame(
       sessionCubit: cubit,
+      audio: SilentGameAudio(),
       enemySpeed: speed,
       spawnInterval: spawnInterval,
       waveSize: waveSize,
@@ -393,5 +395,99 @@ void main() {
     expect(enemy.isDone, isTrue);
     expect(layer.enemies, isEmpty);
     expect(cubit.state.waveActive, isFalse);
+  });
+
+  group('footsteps', () {
+    testWidgets('one footfall per half walk cycle', (tester) async {
+      final cubit = _SeededSessionCubit(
+        initial: const GameSessionState(phase: RoundPhase.ready, lives: 3),
+      );
+      addTearDown(cubit.close);
+      final (game, layer) = await pumpGame(tester, cubit: cubit, speed: 100);
+
+      cubit.startWave();
+      await tester.pump();
+      game.update(0);
+      final enemy = layer.enemies.single;
+      expect(enemy.footfallCount, 0);
+
+      // 30 units walked: just past the first half stride (28).
+      advance(game, 0.3);
+      expect(enemy.footfallCount, 1);
+      expect(enemy.walkedDistance, closeTo(30, 0.5));
+
+      // 60 units walked: the second footfall.
+      advance(game, 0.3);
+      expect(enemy.footfallCount, 2);
+    });
+
+    testWidgets('footsteps reach the audio service, throttled', (tester) async {
+      final cubit = _SeededSessionCubit(
+        initial: const GameSessionState(phase: RoundPhase.ready, lives: 5),
+      );
+      addTearDown(cubit.close);
+      final (game, layer) = await pumpGame(
+        tester,
+        cubit: cubit,
+        speed: 300,
+        waveSize: 4,
+        spawnInterval: 0,
+      );
+      final audio = game.audio as SilentGameAudio;
+
+      cubit.startWave();
+      await tester.pump();
+      game.update(0);
+      expect(layer.enemies, hasLength(4));
+      expect(audio.enemyStepCount, 0);
+
+      const runSeconds = 0.6;
+      advance(game, runSeconds);
+
+      expect(audio.enemyStepCount, greaterThan(0));
+      // Four walkers would step far more often than this without the gate.
+      expect(
+        audio.enemyStepCount,
+        lessThanOrEqualTo((runSeconds / defaultFootstepInterval).ceil() + 1),
+      );
+      expect(
+        layer.enemies
+            .map((enemy) => enemy.footfallCount)
+            .reduce((a, b) => a + b),
+        greaterThan(audio.enemyStepCount),
+        reason: 'the gate must drop steps, not mute the walkers',
+      );
+    });
+
+    testWidgets('a cleared field leaves no footsteps behind', (tester) async {
+      final cubit = _SeededSessionCubit(
+        initial: const GameSessionState(phase: RoundPhase.ready, lives: 5),
+      );
+      addTearDown(cubit.close);
+      final (game, layer) = await pumpGame(
+        tester,
+        cubit: cubit,
+        speed: 300,
+        waveSize: 3,
+        spawnInterval: 0,
+      );
+      final audio = game.audio as SilentGameAudio;
+
+      cubit.startWave();
+      await tester.pump();
+      game.update(0);
+      advance(game, 0.4);
+      expect(audio.enemyStepCount, greaterThan(0));
+
+      // A restart drops every walker of the previous run.
+      cubit.restartMatch();
+      await tester.pump();
+      game.update(0);
+      expect(layer.enemies, isEmpty);
+
+      final afterRestart = audio.enemyStepCount;
+      advance(game, 1.0);
+      expect(audio.enemyStepCount, afterRestart);
+    });
   });
 }

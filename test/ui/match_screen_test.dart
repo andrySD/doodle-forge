@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:doodle_forge/game/doodle_forge_game.dart';
+import 'package:doodle_forge/game/game_audio.dart';
 import 'package:doodle_forge/game/game_session.dart';
 import 'package:doodle_forge/game/map_layout.dart';
 import 'package:doodle_forge/game/stroke_store.dart';
@@ -69,7 +70,14 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        home: MatchScreen(sessionCubit: cubit, game: game),
+        home: MatchScreen(
+          sessionCubit: cubit,
+          // Tests never touch a real audio plugin: the map mounts with a
+          // silent backend unless a test brings its own game.
+          game:
+              game ??
+              DoodleForgeGame(sessionCubit: cubit, audio: SilentGameAudio()),
+        ),
       ),
     );
     await tester.pump();
@@ -377,6 +385,7 @@ void main() {
     // Fast, simple wave so the slice is exercised, not the balance curve.
     final game = DoodleForgeGame(
       sessionCubit: cubit,
+      audio: SilentGameAudio(),
       waveComposition: const ['grunt'],
       towerFireInterval: 0.2,
       withAmbientMotes: false,

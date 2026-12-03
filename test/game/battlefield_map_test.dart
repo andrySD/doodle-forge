@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:doodle_forge/game/ambient_motes.dart';
 import 'package:doodle_forge/game/battlefield_map.dart';
 import 'package:doodle_forge/game/doodle_forge_game.dart';
+import 'package:doodle_forge/game/game_audio.dart';
 import 'package:doodle_forge/game/game_session.dart';
 import 'package:doodle_forge/game/map_decoration.dart';
 import 'package:doodle_forge/game/map_geometry.dart';
@@ -66,6 +67,7 @@ void main() {
 
     final game = DoodleForgeGame(
       sessionCubit: cubit,
+      audio: SilentGameAudio(),
       decorationLoader: decorationLoader,
       withAmbientMotes: withAmbientMotes,
     );

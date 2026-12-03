@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:doodle_forge/game/battlefield_map.dart';
 import 'package:doodle_forge/game/doodle_forge_game.dart';
 import 'package:doodle_forge/game/enemy_wave.dart';
+import 'package:doodle_forge/game/game_audio.dart';
 import 'package:doodle_forge/game/game_session.dart';
 import 'package:doodle_forge/game/map_layout.dart';
 import 'package:doodle_forge/game/stroke_store.dart';
@@ -125,6 +126,7 @@ void main() {
 
     final game = DoodleForgeGame(
       sessionCubit: cubit,
+      audio: SilentGameAudio(),
       enemySpeed: speed,
       spawnInterval: spawnInterval,
       waveSize: waveSize,

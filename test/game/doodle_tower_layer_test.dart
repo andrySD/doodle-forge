@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:doodle_forge/game/battlefield_map.dart';
 import 'package:doodle_forge/game/doodle_forge_game.dart';
+import 'package:doodle_forge/game/game_audio.dart';
 import 'package:doodle_forge/game/game_session.dart';
 import 'package:doodle_forge/game/landing_dust.dart';
 import 'package:doodle_forge/game/map_geometry.dart';
@@ -72,7 +73,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(800, 400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    final game = DoodleForgeGame(sessionCubit: cubit);
+    final game = DoodleForgeGame(sessionCubit: cubit, audio: SilentGameAudio());
     await tester.pumpWidget(MaterialApp(home: GameWidget(game: game)));
     await tester.pump();
     // Sprite.load uses real async; the widget tester clock is fake.
@@ -387,5 +388,93 @@ void main() {
 
     expect(_layerOf(game).placedSprites, isEmpty);
     expect(tester.takeException(), isNull);
+  });
+
+  group('landing impact', () {
+    testWidgets('a finished drop plays one impact with the dust', (
+      tester,
+    ) async {
+      final cubit = _SeededSessionCubit(
+        initial: const GameSessionState(
+          phase: RoundPhase.result,
+          candidates: _threeGuesses,
+          selectedCell: _pad,
+        ),
+      );
+      addTearDown(cubit.close);
+
+      final game = await pumpGame(tester, cubit: cubit);
+      final audio = game.audio as SilentGameAudio;
+      final layer = _layerOf(game);
+
+      await confirm(tester, cubit, 0);
+      await waitForTower(tester, game, layer, _pad);
+      expect(audio.structureLandCount, 0, reason: 'still falling');
+
+      _advance(game, DoodleTowerLayer.dropDuration);
+      game.update(0);
+      await tester.pump();
+
+      expect(layer.dustPuffs, isNotEmpty);
+      expect(audio.structureLandCount, 1);
+    });
+
+    testWidgets('a stale drop that never lands stays silent', (tester) async {
+      final cubit = _SeededSessionCubit(
+        initial: const GameSessionState(
+          phase: RoundPhase.result,
+          candidates: _threeGuesses,
+          selectedCell: _pad,
+        ),
+      );
+      addTearDown(cubit.close);
+
+      final game = await pumpGame(tester, cubit: cubit);
+      final audio = game.audio as SilentGameAudio;
+      final layer = _layerOf(game);
+
+      await confirm(tester, cubit, 0);
+      await waitForTower(tester, game, layer, _pad);
+      _advance(game, DoodleTowerLayer.dropDuration / 2);
+
+      // The pad is replaced mid-drop: only the second tower reaches the floor.
+      await confirm(tester, cubit, 1);
+      await waitForTower(tester, game, layer, _pad);
+      _advance(game, DoodleTowerLayer.dropDuration);
+      game.update(0);
+      await tester.pump();
+
+      expect(layer.placedSprites, hasLength(1));
+      expect(audio.structureLandCount, 1);
+    });
+
+    testWidgets('towers landing on the same frame cap to one impact', (
+      tester,
+    ) async {
+      final cubit = _SeededSessionCubit(
+        initial: GameSessionState(
+          phase: RoundPhase.ready,
+          placements: {_pad: 'circle', _otherPad: 'square'},
+        ),
+      );
+      addTearDown(cubit.close);
+
+      final game = await pumpGame(tester, cubit: cubit);
+      final audio = game.audio as SilentGameAudio;
+      final layer = _layerOf(game);
+
+      await waitForTower(tester, game, layer, _pad);
+      await waitForTower(tester, game, layer, _otherPad);
+      _advance(game, DoodleTowerLayer.dropDuration);
+      game.update(0);
+      await tester.pump();
+
+      expect(layer.placedSprites, hasLength(2));
+      expect(
+        audio.structureLandCount,
+        1,
+        reason: 'two identical impacts on one frame would clip the mix',
+      );
+    });
   });
 }
