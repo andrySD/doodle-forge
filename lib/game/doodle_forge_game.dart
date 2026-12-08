@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flame/components.dart';
@@ -12,6 +13,7 @@ import 'battlefield_map.dart';
 import 'doodle_sprite_map.dart';
 import 'enemy_archetype.dart';
 import 'enemy_wave.dart';
+import 'game_audio.dart';
 import 'game_session.dart';
 import 'landing_dust.dart';
 import 'map_geometry.dart';
@@ -22,6 +24,7 @@ import 'tower_combat.dart';
 class DoodleForgeGame extends FlameGame {
   DoodleForgeGame({
     required this.sessionCubit,
+    GameAudio? audio,
     this.decorationLoader,
     this.withAmbientMotes = true,
     this.waveSize = defaultWaveSize,
@@ -33,9 +36,13 @@ class DoodleForgeGame extends FlameGame {
     this.towerRangeCells = defaultTowerRangeCells,
     this.towerFireInterval = defaultFireInterval,
     this.towerShotDamage = defaultShotDamage,
-  });
+  }) : audio = audio ?? FlameGameAudio();
 
   final GameSessionCubit sessionCubit;
+
+  /// Music and effects. Tests inject a [SilentGameAudio]; the real game owns
+  /// the [FlameGameAudio] implementation.
+  final GameAudio audio;
 
   /// Optional decoration sprite loader, forwarded to the map (tests only).
   final DecorationSpriteLoader? decorationLoader;
@@ -109,6 +116,12 @@ class DoodleForgeGame extends FlameGame {
   /// Layer that fires from placed attack towers.
   TowerCombatLayer get towerCombat => _towerCombat;
 
+  /// Match generation the audio pass last reacted to.
+  late int _audioRun = sessionCubit.state.run;
+
+  /// Whether music is currently stopped because the match ended.
+  late bool _audioOver = sessionCubit.state.isOver;
+
   @override
   Color backgroundColor() => MapTerrain.grassBase;
 
@@ -142,6 +155,41 @@ class DoodleForgeGame extends FlameGame {
         children: [_battlefield, DoodleTowerLayer(), _enemyWave, _towerCombat],
       ),
     );
+
+    // A match in progress is a place: the map theme runs under everything.
+    // Audio never gates the mount: a silent or broken backend must not keep
+    // the board off screen.
+    if (!sessionCubit.state.isOver) unawaited(audio.startMusic());
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    _syncAudio();
+  }
+
+  /// Mirrors match lifecycle onto the audio pass: a restart starts a fresh
+  /// track, and the end of a match (defeat or win) stops it. Gameplay state
+  /// stays the only source of truth; audio listens, it never decides.
+  void _syncAudio() {
+    final state = sessionCubit.state;
+
+    if (state.run != _audioRun) {
+      _audioRun = state.run;
+      if (!state.isOver) unawaited(audio.startMusic());
+    }
+
+    if (state.isOver != _audioOver) {
+      _audioOver = state.isOver;
+      if (state.isOver) unawaited(audio.stopMusic());
+    }
+  }
+
+  @override
+  void onRemove() {
+    // No player, timer or ticker may survive the match screen.
+    unawaited(audio.stopMusic().whenComplete(audio.dispose));
+    super.onRemove();
   }
 }
 
@@ -169,6 +217,10 @@ class DoodleTowerLayer extends PositionComponent
   /// swallow the whole fall. 30 fps still looks like one frame, not a teleport.
   static const double maxStep = 1 / 30;
 
+  /// Minimum spacing between two landing impacts, so drops that finish on the
+  /// same frame stack into one punchy hit instead of clipping the mix.
+  static const double landSoundInterval = 0.1;
+
   /// Puff origin near the sprite's feet, not its center.
   static Vector2 get dustOffset => Vector2(0, 16);
 
@@ -179,6 +231,19 @@ class DoodleTowerLayer extends PositionComponent
   final Map<GridPoint, int> _gens = {};
 
   final Map<GridPoint, SpriteComponent> _towers = {};
+
+  final SoundThrottle _landSound = SoundThrottle(
+    minInterval: landSoundInterval,
+  );
+
+  /// Layer clock, used only to space landing impacts.
+  double _clock = 0;
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    _clock += dt;
+  }
 
   @visibleForTesting
   SpriteComponent? spriteAt(GridPoint cell) => _towers[cell];
@@ -271,6 +336,10 @@ class DoodleTowerLayer extends PositionComponent
     // Same iso depth as the tower it belongs to.
     dust.priority = cell.row + cell.col + 2;
     game.battlefield.add(dust);
+
+    // The impact lands with the dust, inside the same generation guard: a
+    // replaced or stale drop already returned above and stays silent.
+    if (_landSound.ready(_clock)) game.audio.playStructureLand();
   }
 
   void _removeTower(GridPoint cell) {

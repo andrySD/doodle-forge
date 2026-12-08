@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:doodle_forge/game/battlefield_map.dart';
 import 'package:doodle_forge/game/doodle_forge_game.dart';
 import 'package:doodle_forge/game/enemy_wave.dart';
+import 'package:doodle_forge/game/game_audio.dart';
 import 'package:doodle_forge/game/game_session.dart';
 import 'package:doodle_forge/game/map_layout.dart';
 import 'package:doodle_forge/game/stroke_store.dart';
@@ -125,6 +126,7 @@ void main() {
 
     final game = DoodleForgeGame(
       sessionCubit: cubit,
+      audio: SilentGameAudio(),
       enemySpeed: speed,
       spawnInterval: spawnInterval,
       waveSize: waveSize,
@@ -205,6 +207,42 @@ void main() {
     expect(cubit.state.lives, 3, reason: 'no enemy may reach the base');
     expect(cubit.state.waveActive, isFalse);
     expect(cubit.state.isWon, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a landed shot plays one impact sound', (tester) async {
+    final cubit = _SeededSessionCubit(
+      initial: GameSessionState(
+        phase: RoundPhase.ready,
+        lives: 3,
+        placements: {const GridPoint(10, 3): 'cannon'},
+      ),
+    );
+    addTearDown(cubit.close);
+    final (game, layer) = await pumpGame(
+      tester,
+      cubit: cubit,
+      waveSize: 1,
+      fireInterval: 0.2,
+    );
+    final audio = game.audio as SilentGameAudio;
+    expect(audio.enemyHitCount, 0);
+
+    cubit.startWave();
+    await tester.pump();
+    game.update(0);
+    expect(layer.enemies, hasLength(1));
+
+    // Long enough for several shots: the first ones fly, then land.
+    const seconds = 3.0;
+    advance(game, seconds);
+
+    expect(audio.enemyHitCount, greaterThan(0));
+    // The gate spaces impacts instead of stacking every frame.
+    expect(
+      audio.enemyHitCount,
+      lessThanOrEqualTo((seconds / defaultHitSoundInterval).ceil() + 1),
+    );
     expect(tester.takeException(), isNull);
   });
 

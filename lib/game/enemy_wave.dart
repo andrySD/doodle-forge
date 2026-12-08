@@ -7,6 +7,7 @@ import 'package:flutter/painting.dart';
 
 import 'doodle_forge_game.dart';
 import 'enemy_archetype.dart';
+import 'game_audio.dart';
 import 'game_session.dart';
 import 'landing_dust.dart';
 import 'map_geometry.dart';
@@ -23,6 +24,12 @@ const double defaultFirstWaveDelay = 5.0;
 
 /// Quiet time between a cleared wave and the next one.
 const double defaultWaveInterval = 6.0;
+
+/// Minimum spacing between two footfalls across the whole field.
+///
+/// A wave walks five enemies at once; without a global gate their steps would
+/// stack into noise instead of reading as texture.
+const double defaultFootstepInterval = 0.12;
 
 /// Walks a polyline at a constant speed.
 ///
@@ -119,6 +126,7 @@ class EnemyWaveLayer extends PositionComponent
     this.waveInterval = defaultWaveInterval,
     this.composition = defaultWaveComposition,
     this.speed,
+    this.footstepInterval = defaultFootstepInterval,
   }) : _untilNextWave = firstWaveDelay;
 
   /// Grid and routes the enemies walk.
@@ -145,6 +153,9 @@ class EnemyWaveLayer extends PositionComponent
   /// Quiet time between a cleared wave and the next one.
   final double waveInterval;
 
+  /// Minimum seconds between two footfalls across every living enemy.
+  final double footstepInterval;
+
   final Set<WalkingEnemy> _alive = {};
 
   int _run = 0;
@@ -153,6 +164,13 @@ class EnemyWaveLayer extends PositionComponent
   int _resolved = 0;
   double _untilNextSpawn = 0;
   double _untilNextWave;
+
+  /// Layer clock, used only to space footfalls.
+  double _clock = 0;
+
+  late final SoundThrottle _footsteps = SoundThrottle(
+    minInterval: footstepInterval,
+  );
 
   /// Enemies currently walking the path.
   Iterable<WalkingEnemy> get enemies => List.unmodifiable(_alive);
@@ -185,6 +203,7 @@ class EnemyWaveLayer extends PositionComponent
   @override
   void update(double dt) {
     super.update(dt);
+    _clock += dt;
     final state = game.sessionCubit.state;
     if (state.isOver) return;
 
@@ -237,6 +256,7 @@ class EnemyWaveLayer extends PositionComponent
       // Damage is the only kill entry point: the enemy reports its own
       // death and this layer only resolves the wave around it.
       onDied: (_) => _onEnemyDied(enemy),
+      onStep: () => _onFootstep(enemy),
     );
     _spawned++;
     _alive.add(enemy);
@@ -277,6 +297,16 @@ class EnemyWaveLayer extends PositionComponent
     }
     _alive.clear();
   }
+
+  /// One footfall from [enemy], gated globally so a full wave stays readable.
+  ///
+  /// An enemy dropped by a restart or a lost match is no longer alive: its
+  /// last queued step must not leak into the new run.
+  void _onFootstep(WalkingEnemy enemy) {
+    if (!_alive.contains(enemy)) return;
+    if (!_footsteps.ready(_clock)) return;
+    game.audio.playEnemyStep();
+  }
 }
 
 /// A small ink doodle that walks the route: stubby legs, swinging arms and
@@ -286,6 +316,7 @@ class WalkingEnemy extends PositionComponent {
     required this.follower,
     required this.onReachedBase,
     this.onDied,
+    this.onStep,
     EnemyArchetype? archetype,
   }) : archetype = archetype ?? gruntArchetype,
        _health = (archetype ?? gruntArchetype).maxHealth,
@@ -313,6 +344,9 @@ class WalkingEnemy extends PositionComponent {
   /// World distance covered by one full walk cycle.
   static const double strideLength = 56;
 
+  /// World distance between two footfalls: one per half walk cycle.
+  static const double footfallDistance = strideLength / 2;
+
   /// Seconds the body flashes white after a hit lands.
   static const double hitFlashDuration = 0.12;
 
@@ -337,11 +371,15 @@ class WalkingEnemy extends PositionComponent {
   /// that it died.
   final void Function(WalkingEnemy enemy)? onDied;
 
+  /// Called once per footfall, in sync with the walk cycle.
+  final VoidCallback? onStep;
+
   /// Type that owns this enemy's stats and look.
   final EnemyArchetype archetype;
 
   int _health;
   double _walked = 0;
+  int _footfalls = 0;
   bool _arrived = false;
   bool _defeated = false;
   double _hitFlash = 0;
@@ -361,6 +399,10 @@ class WalkingEnemy extends PositionComponent {
   /// Distance walked so far, in world units; drives the walk cycle.
   @visibleForTesting
   double get walkedDistance => _walked;
+
+  /// Footfalls reported so far, one per half walk cycle.
+  @visibleForTesting
+  int get footfallCount => _footfalls;
 
   /// Whether the enemy left the field, by reaching the base or by dying.
   bool get isDone => _arrived || _defeated;
@@ -400,6 +442,14 @@ class WalkingEnemy extends PositionComponent {
     _walked += dt * follower.speed;
     final at = follower.position;
     position = at;
+
+    // One footfall per half cycle: the phase crosses a step boundary exactly
+    // when the walked distance covers another half stride.
+    final footfall = (_walked / footfallDistance).floor();
+    if (footfall != _footfalls) {
+      _footfalls = footfall;
+      onStep?.call();
+    }
 
     // Keep the iso depth in sync while it walks: an enemy moving towards the
     // viewer must draw in front of the scenery it covers.

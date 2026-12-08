@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flame/game.dart';
@@ -50,8 +51,16 @@ class _MatchView extends StatefulWidget {
   State<_MatchView> createState() => _MatchViewState();
 }
 
-class _MatchViewState extends State<_MatchView> {
+class _MatchViewState extends State<_MatchView> with WidgetsBindingObserver {
   DoodleForgeGame? _game;
+  bool _muted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _muted = widget.game?.audio.isMuted ?? false;
+  }
 
   @override
   void didChangeDependencies() {
@@ -59,6 +68,39 @@ class _MatchViewState extends State<_MatchView> {
     _game ??=
         widget.game ??
         DoodleForgeGame(sessionCubit: context.read<GameSessionCubit>());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Keeps the map theme from playing while the app is in the background.
+  ///
+  /// Only the music is touched: a wave walking behind the OS lock screen is
+  /// still walking when the player comes back.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final audio = _game?.audio;
+    if (audio == null) return;
+    switch (state) {
+      case AppLifecycleState.resumed:
+        unawaited(audio.resumeMusic());
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        unawaited(audio.pauseMusic());
+    }
+  }
+
+  void _toggleMute() {
+    final audio = _game?.audio;
+    if (audio == null) return;
+    final muted = !_muted;
+    setState(() => _muted = muted);
+    unawaited(audio.setMuted(muted));
   }
 
   @override
@@ -119,6 +161,8 @@ class _MatchViewState extends State<_MatchView> {
                           child: _DrawingPanel(
                             state: state,
                             store: cubit.strokes,
+                            muted: _muted,
+                            onToggleMute: _toggleMute,
                             onStrokeStart: cubit.onStrokeStart,
                             onStrokeEnd: cubit.onStrokeEnd,
                           ),
@@ -142,12 +186,16 @@ class _DrawingPanel extends StatelessWidget {
   const _DrawingPanel({
     required this.state,
     required this.store,
+    required this.muted,
+    required this.onToggleMute,
     required this.onStrokeStart,
     required this.onStrokeEnd,
   });
 
   final GameSessionState state;
   final StrokeStore store;
+  final bool muted;
+  final VoidCallback onToggleMute;
   final VoidCallback onStrokeStart;
   final VoidCallback onStrokeEnd;
 
@@ -158,7 +206,7 @@ class _DrawingPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _MatchHud(state: state),
+          _MatchHud(state: state, muted: muted, onToggleMute: onToggleMute),
           const SizedBox(height: 6),
           Expanded(
             child: LayoutBuilder(
@@ -196,9 +244,15 @@ const Color _lifeColor = Color(0xFFE06A5E);
 ///
 /// Waves start and chain automatically; the HUD only reports progress.
 class _MatchHud extends StatelessWidget {
-  const _MatchHud({required this.state});
+  const _MatchHud({
+    required this.state,
+    required this.muted,
+    required this.onToggleMute,
+  });
 
   final GameSessionState state;
+  final bool muted;
+  final VoidCallback onToggleMute;
 
   @override
   Widget build(BuildContext context) {
@@ -238,7 +292,34 @@ class _MatchHud extends StatelessWidget {
             ),
           ),
         ),
+        const SizedBox(width: 4),
+        _MuteButton(muted: muted, onPressed: onToggleMute),
       ],
+    );
+  }
+}
+
+/// Mutes and unmutes music and sound effects in one tap.
+class _MuteButton extends StatelessWidget {
+  const _MuteButton({required this.muted, required this.onPressed});
+
+  final bool muted;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      key: const Key('match_mute'),
+      onPressed: onPressed,
+      iconSize: 16,
+      padding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints.tightFor(width: 26, height: 26),
+      tooltip: muted ? 'Unmute' : 'Mute',
+      icon: Icon(
+        muted ? Icons.volume_off : Icons.volume_up,
+        color: muted ? MatchPalette.textMuted : MatchPalette.accent,
+      ),
     );
   }
 }
