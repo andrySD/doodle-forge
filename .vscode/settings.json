@@ -1,9 +1,0 @@
-{
-  "dart.flutterSdkPath": ".fvm/versions/3.44.4",
-  "dart.lineLength": 80,
-  "[dart]": {
-    "editor.formatOnSave": true,
-    "editor.defaultFormatter": "Dart-Code.dart-code",
-    "editor.rulers": [80]
-  }
-}

@@ -1,5 +1,6 @@
+# Source-available, all rights reserved. See LICENSE before using this code or its assets.
 name: doodle_forge
-description: "A new Flutter project."
+description: "A Flutter + Flame tower-defense vertical slice where on-device Quick Draw recognition turns player sketches into buildable towers."
 publish_to: 'none'
 version: 0.1.0+1
 

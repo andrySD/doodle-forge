@@ -131,3 +131,12 @@ devtools_options.yaml
 
 /website/node_modules/
 /website/node_modules/.package-lock.json
+
+# Local editor, tooling, and orchestration state
+.idea/
+*.iml
+.vscode/
+.cursor/
+.engram/
+.atl/
+odd/
