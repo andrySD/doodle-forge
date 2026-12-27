@@ -4,6 +4,15 @@ Offline Blender tool that re-renders 3D `.glb` models into square isometric
 PNG sprites for the Flutter/Flame app. The game stays 2D; only asset quality
 improves.
 
+## Provenance
+
+The checked-in sprites in `assets/sprites/` were rendered from the
+**Kenney Tower Defense Kit** (<https://kenney.nl/assets/tower-defense-kit>),
+licensed **CC0 1.0** (public domain dedication). The source `.glb` files are
+not committed; keep your own copy from Kenney and point `MODELS_DIR` at it.
+Attribution and license notices for all repository assets are in
+[`CREDITS.md`](../../CREDITS.md).
+
 ## Requirements
 
 - **Blender** 4.x or 5.x (macOS app is fine)

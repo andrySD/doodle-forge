@@ -12,7 +12,8 @@ license to comply with.
 | `sfx/enemy_hit.mp3` | Projectile impact on an enemy | 0.2 s | Generated (mid noise splat + 240→150 Hz punch) |
 | `sfx/structure_land.mp3` | Tower landing impact | 0.6 s | Generated (pitch-dropping thud + dust crack) |
 
-License: released under the same terms as this repository.
+License: original generated assets distributed under the repository's terms in
+[`LICENSE`](../../LICENSE) (source-available, all rights reserved).
 
 Regenerate with:
 

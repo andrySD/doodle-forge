@@ -3,7 +3,8 @@
 `assets/audio/` holds the three sounds the match plays: a looping map theme,
 an enemy footstep, and a tower landing impact. Every file is synthesized by
 `generate_audio.py` — nothing is downloaded, so there is no third-party license
-to track (see `../CREDITS.md`).
+to track (see [`assets/audio/CREDITS.md`](../../assets/audio/CREDITS.md) and
+[`CREDITS.md`](../../CREDITS.md)).
 
 ## Regenerate
 
